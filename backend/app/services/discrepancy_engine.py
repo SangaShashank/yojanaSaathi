@@ -18,7 +18,25 @@ from backend.app.schemas.document import (
 )
 
 
+from backend.app.schemas.profile import FIELD_ALIASES
+
+
 logger = logging.getLogger(__name__)
+
+
+def verification_value(data: Dict[str, Any], field: str) -> Any:
+    for key in [field, *FIELD_ALIASES.get(field, [])]:
+        value = data.get(key)
+        if value is not None and (not isinstance(value, str) or value.strip().lower() not in {"", "unknown"}):
+            return value
+    return None
+
+
+def verification_fields_missing(fields: List[str], profile: Dict[str, Any], extracted: Dict[str, Any]) -> bool:
+    return not fields or any(
+        verification_value(profile, field) is None or verification_value(extracted, field) is None
+        for field in fields
+    )
 
 
 def normalize_text_for_comparison(val: Any) -> str:
@@ -104,29 +122,11 @@ class DiscrepancyEngine:
         """
         discrepancies: List[DocumentDiscrepancyItem] = []
 
-        # Alias resolution helper
-        def get_profile_val(f_name: str) -> Any:
-            if f_name in profile_data:
-                return profile_data[f_name]
-            if f_name == "land_holding_acres" and "land_acres" in profile_data:
-                return profile_data["land_acres"]
-            if f_name == "land_acres" and "land_holding_acres" in profile_data:
-                return profile_data["land_holding_acres"]
-            return None
-
         for field in verification_fields:
-            # Check if field or alias is in extracted data
-            doc_val = extracted_data.get(field)
-            if doc_val is None:
-                if field == "land_holding_acres":
-                    doc_val = extracted_data.get("land_acres")
-                elif field == "land_acres":
-                    doc_val = extracted_data.get("land_holding_acres")
-
+            doc_val = verification_value(extracted_data, field)
             if doc_val is None:
                 continue
-
-            prof_val = get_profile_val(field)
+            prof_val = verification_value(profile_data, field)
             is_match, disc_type = compare_field_values(field, prof_val, doc_val)
 
             if not is_match and disc_type:

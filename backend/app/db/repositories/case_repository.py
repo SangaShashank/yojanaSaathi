@@ -5,6 +5,7 @@ CRUD operations and relational querying for Case models.
 """
 
 from typing import Any, Dict, List, Optional
+from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 from backend.app.db.models.case import Case
 
@@ -20,9 +21,11 @@ class CaseRepository:
         goal: Optional[str] = None,
         candidate_schemes: Optional[List[str]] = None,
         metadata_json: Optional[Dict[str, Any]] = None,
+        owner_access_digest: Optional[str] = None,
     ) -> Case:
         kwargs: Dict[str, Any] = {
             "user_id": user_id,
+            "owner_access_digest": owner_access_digest,
             "candidate_schemes": candidate_schemes or [],
             "missing_information": [],
             "metadata_json": metadata_json or {},
@@ -41,6 +44,10 @@ class CaseRepository:
     @staticmethod
     def get_case(db: Session, case_id: str) -> Optional[Case]:
         return db.query(Case).filter(Case.id == case_id).first()
+
+    @staticmethod
+    def lock_case(db: Session, case_id: str) -> bool:
+        return db.scalar(select(Case.id).where(Case.id == case_id).with_for_update()) is not None
 
     @staticmethod
     def get_case_with_relations(db: Session, case_id: str) -> Optional[Case]:
@@ -66,6 +73,7 @@ class CaseRepository:
         iteration: Optional[int] = None,
         candidate_schemes: Optional[List[str]] = None,
         missing_information: Optional[List[str]] = None,
+        *, commit: bool = True,
     ) -> Optional[Case]:
         case = db.query(Case).filter(Case.id == case_id).first()
         if not case:
@@ -82,8 +90,9 @@ class CaseRepository:
         if missing_information is not None:
             case.missing_information = missing_information
 
-        db.commit()
-        db.refresh(case)
+        if commit:
+            db.commit()
+            db.refresh(case)
         return case
 
     @staticmethod

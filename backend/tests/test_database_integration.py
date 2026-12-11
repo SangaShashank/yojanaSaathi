@@ -469,7 +469,10 @@ def test_db_17_fastapi_endpoints():
     assert msg_data["confirmation_required"] is True
 
     # 5. Confirm profile
-    confirm_resp = client.post(f"/api/cases/{case_id}/profile/confirm", json={})
+    confirm_resp = client.post(
+        f"/api/cases/{case_id}/profile/confirm",
+        json={"confirmation_id": msg_data["confirmation_id"], "expected_version": msg_data["profile_version"]},
+    )
     assert confirm_resp.status_code == 200
     assert confirm_resp.json()["status"] == "CONFIRMED"
     assert confirm_resp.json()["confirmed_profile"]["state"] == "Telangana"

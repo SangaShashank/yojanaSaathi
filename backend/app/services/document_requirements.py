@@ -15,6 +15,7 @@ from backend.app.schemas.document import (
     DocumentRequirementSource,
     DocumentRequirementStatus,
 )
+from backend.app.services.discrepancy_engine import verification_fields_missing
 from backend.app.services.scheme_loader import get_scheme, load_all_schemes
 
 
@@ -122,6 +123,7 @@ def generate_application_checklist(
     scheme_id: str,
     linked_documents: Optional[List[Any]] = None,
     db: Optional[Session] = None,
+    *, profile: Optional[Dict[str, Any]] = None,
 ) -> List[ApplicationDocumentChecklistItem]:
     """
     Generates the application-specific document checklist.
@@ -135,7 +137,7 @@ def generate_application_checklist(
     docs_by_req: Dict[str, Any] = {}
 
     if linked_documents:
-        for d in linked_documents:
+        for d in reversed(linked_documents):
             d_type = getattr(d, "document_type", None) or (d.get("document_type") if isinstance(d, dict) else None)
             req_id = getattr(d, "requirement_id", None) or (d.get("requirement_id") if isinstance(d, dict) else None)
             if d_type:
@@ -172,6 +174,10 @@ def generate_application_checklist(
 
         # Look for matching uploaded document
         matched_doc = docs_by_req.get(req.requirement_id) or docs_by_type.get(req.document_type)
+        if matched_doc:
+            actual_type = matched_doc.get("document_type") if isinstance(matched_doc, dict) else matched_doc.document_type
+            if actual_type != req.document_type:
+                matched_doc = docs_by_type.get(req.document_type)
 
         if not matched_doc:
             item_status = DocumentRequirementStatus.REQUIRED.value
@@ -184,7 +190,10 @@ def generate_application_checklist(
 
             # Determine requirement status from document status
             if v_status == "VERIFIED" or d_status == "VERIFIED":
+                extracted = (matched_doc.get("extracted_data") if isinstance(matched_doc, dict) else matched_doc.extracted_data) or {}
                 item_status = DocumentRequirementStatus.VERIFIED.value
+                if profile is not None and verification_fields_missing(req.verification_fields, profile, extracted):
+                    item_status = DocumentRequirementStatus.UPLOADED.value
             elif v_status == "MISMATCH" or d_status == "MISMATCH":
                 item_status = DocumentRequirementStatus.MISMATCH.value
             elif d_status in ["INVALID", "UNREADABLE"]:

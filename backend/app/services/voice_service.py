@@ -20,7 +20,7 @@ from backend.app.agent.policies import STANDARD_QUESTIONS
 from backend.app.agent.provider import DeterministicActionProvider
 from backend.app.agent.state import AgentState, StageEnum
 from backend.app.db.repositories.case_repository import CaseRepository
-from backend.app.db.repositories.confirmation_repository import ConfirmationRepository
+from backend.app.db.services.profile_persistence import profile_version, stage_profile_proposal
 from backend.app.db.repositories.event_repository import EventRepository
 from backend.app.db.services.state_persistence import load_case, persist_agent_state
 from backend.app.integrations.groq import (
@@ -479,7 +479,10 @@ class VoiceService:
             return response
 
         # 7. Standard Flow: Route Transcript to existing ProfileCoordinator
-        coord_result = self.profile_coordinator.process_user_message(state, transcript)
+        CaseRepository.lock_case(db, case_id)
+        coord_result = self.profile_coordinator.process_user_message(
+            state, transcript, allow_inline_decisions=False,
+        )
 
         raw_changes = coord_result.get("changes", [])
         changes = []
@@ -491,60 +494,13 @@ class VoiceService:
                 c_dict["proposed"] = c_dict["proposed_value"]
             changes.append(c_dict)
         confirmation_req = coord_result.get("confirmation_required", False)
-        status_val = coord_result.get("status", "SUCCESS")
         agent_action_val = None
         spoken_text = ""
 
-        if status_val == "CONFIRMED":
-            # Profile confirmed by user saying "yes" / "అవును" / "हाँ"
-            pending_db = ConfirmationRepository.get_pending_by_case_id(db, case_id)
-            if pending_db:
-                ConfirmationRepository.resolve_confirmation(db, pending_db.id, "CONFIRMED")
-
-            spoken_text = LOCALIZED_FALLBACKS["profile_confirmed"].get(
-                norm_lang, LOCALIZED_FALLBACKS["profile_confirmed"]["en"]
-            )
-            agent_action_val = "PROFILE_CONFIRMED"
-
-            # Step agent controller to pick next step
-            try:
-                activity, _ = self.agent_controller.step(state)
-                agent_action_val = activity.selected_action
-                if activity.selected_action == ActionType.ASK_QUESTION.value and activity.selected_field:
-                    prompt_dict = LOCALIZED_QUESTIONS.get(activity.selected_field, {})
-                    fallback_q = STANDARD_QUESTIONS.get(
-                        activity.selected_field,
-                        f"Could you please share your {activity.selected_field.replace('_', ' ')}?"
-                    )
-                    q_text = prompt_dict.get(norm_lang, prompt_dict.get("en", fallback_q))
-                    spoken_text = f"{spoken_text} {q_text}"
-            except Exception as e:
-                logger.warning(f"AgentController step after confirmation encountered non-critical issue: {e}")
-
-        elif status_val == "REJECTED":
-            pending_db = ConfirmationRepository.get_pending_by_case_id(db, case_id)
-            if pending_db:
-                ConfirmationRepository.resolve_confirmation(db, pending_db.id, "REJECTED")
-
-            spoken_text = LOCALIZED_FALLBACKS["profile_rejected"].get(
-                norm_lang, LOCALIZED_FALLBACKS["profile_rejected"]["en"]
-            )
-            agent_action_val = "WAITING_FOR_USER_INPUT"
-
-        elif confirmation_req:
-            # Fact changes proposed -> human confirmation mandatory
+        if confirmation_req:
             spoken_text = self.format_confirmation_prompt(changes, norm_lang)
             agent_action_val = "WAITING_FOR_PROFILE_CONFIRMATION"
-
-            # Stage in database confirmation repository
-            if state.pending_confirmation:
-                ConfirmationRepository.create_confirmation(
-                    db=db,
-                    confirmation_id=state.pending_confirmation["confirmation_id"],
-                    case_id=case_id,
-                    proposed_changes=state.pending_confirmation.get("changes", []),
-                    raw_patch=state.pending_confirmation.get("raw_patch", {}),
-                )
+            stage_profile_proposal(db, state)
 
         else:
             # No facts extracted or ambiguous input (e.g. conversational, or injection attempt)
@@ -577,7 +533,8 @@ class VoiceService:
                     agent_action_val = "WAITING_FOR_USER_INPUT"
 
         # 8. Persist updated AgentState to PostgreSQL
-        persist_agent_state(db, state)
+        version = profile_version(db, case_id)
+        persist_agent_state(db, state, persist_profile=False)
 
         # 9. Audit Event Observability
         EventRepository.record_agent_event(
@@ -612,8 +569,10 @@ class VoiceService:
             state_updated=True,
             tts_available=True,
             tts_locales=LANGUAGE_METADATA.get(norm_lang, {}).get("locales", ["en-IN"]),
-            status=status_val,
+            status=coord_result.get("status", "SUCCESS"),
             confirmation_required=confirmation_req,
+            confirmation_id=(state.pending_confirmation or {}).get("confirmation_id"),
+            profile_version=version,
             changes=changes,
             text_fallback_available=True,
             duration_seconds=stt_result.duration_seconds,

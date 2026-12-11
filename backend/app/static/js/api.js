@@ -24,11 +24,15 @@ class YojanaAPI {
         let errorDetail = 'Request failed';
         if (contentType.includes('application/json')) {
           const errData = await response.json();
-          errorDetail = errData.detail || errData.message || JSON.stringify(errData);
+          errorDetail = Array.isArray(errData.detail)
+            ? errData.detail.map(item => item.msg).join('; ')
+            : errData.detail || errData.message || JSON.stringify(errData);
         } else {
           errorDetail = await response.text();
         }
-        throw new Error(errorDetail || `HTTP ${response.status}`);
+        const error = new Error(errorDetail || `HTTP ${response.status}`);
+        error.status = response.status;
+        throw error;
       }
 
       if (contentType.includes('application/json')) {
@@ -49,6 +53,17 @@ class YojanaAPI {
       method: 'POST',
       body: JSON.stringify({ goal, candidate_schemes: candidateSchemes }),
     });
+  }
+
+  async openCaseSession(caseId, accessKey) {
+    return this._request(`/api/cases/${encodeURIComponent(caseId)}/access/session`, {
+      method: 'POST',
+      body: JSON.stringify({ access_key: accessKey }),
+    });
+  }
+
+  async changeOperatorAccess(caseId, method) {
+    return this._request(`/api/cases/${encodeURIComponent(caseId)}/access/operator`, { method });
   }
 
   async getCase(caseId) {
@@ -76,16 +91,10 @@ class YojanaAPI {
     return this._request(`/api/cases/${encodeURIComponent(caseId)}/profile`);
   }
 
-  async confirmProfile(caseId, expectedVersion = null) {
-    return this._request(`/api/cases/${encodeURIComponent(caseId)}/profile/confirm`, {
+  async reviewProfile(caseId, decision, confirmationId, version) {
+    return this._request(`/api/cases/${encodeURIComponent(caseId)}/profile/${decision}`, {
       method: 'POST',
-      body: JSON.stringify({ expected_version: expectedVersion }),
-    });
-  }
-
-  async rejectProfile(caseId) {
-    return this._request(`/api/cases/${encodeURIComponent(caseId)}/profile/reject`, {
-      method: 'POST',
+      body: JSON.stringify({ confirmation_id: confirmationId, expected_version: version }),
     });
   }
 
@@ -165,10 +174,11 @@ class YojanaAPI {
     });
   }
 
-  async resolveDiscrepancy(caseId, applicationId, documentId, resolution, resolvedValue = null) {
-    return this._request(`/api/cases/${encodeURIComponent(caseId)}/applications/${encodeURIComponent(applicationId)}/documents/${encodeURIComponent(documentId)}/resolve`, {
+  async resolveDiscrepancy(caseId, applicationId, documentId, discrepancyId, resolution) {
+    const url = `/api/cases/${encodeURIComponent(caseId)}/applications/${encodeURIComponent(applicationId)}/documents/${encodeURIComponent(documentId)}/resolve`;
+    return this._request(`${url}?discrepancy_id=${encodeURIComponent(discrepancyId)}`, {
       method: 'POST',
-      body: JSON.stringify({ resolution, resolved_value: resolvedValue }),
+      body: JSON.stringify({ resolution }),
     });
   }
 
@@ -218,8 +228,8 @@ class YojanaAPI {
     return this._request(`/api/cases/${encodeURIComponent(caseId)}/applications/${encodeURIComponent(applicationId)}/rejection/${encodeURIComponent(eventId)}/evidence`, {
       method: 'POST',
       body: JSON.stringify({
-        evidence_type: evidenceType,
-        official_notice_text: noticeText,
+        source_type: evidenceType,
+        raw_text: noticeText,
         rejection_code: rejectionCode,
       }),
     });

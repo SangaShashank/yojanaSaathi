@@ -284,10 +284,23 @@ def evaluate_condition(
 
     # 8. Handle exception clauses (e.g. Anganwadi worker exception in PMMVY)
     if not passed and condition.exception:
-        user_occ, _ = profile.get_field_value("occupation")
-        if user_occ and str(user_occ).strip().lower() == condition.exception.strip().lower():
-            passed = True
-            op_detail = f"Exempted via '{condition.exception}' exception."
+        if condition.exception_value is not None:
+            within_exception_limit, exception_detail = op_func(actual_val, condition.exception_value)
+            if within_exception_limit:
+                exception_applies, exception_known = profile.get_field_value(condition.exception)
+                if not exception_known:
+                    return CriterionResult(
+                        field=condition.exception, status=CriterionStatus.UNKNOWN, expected=True,
+                        operator="eq", reason="Confirm whether the configured exception applies.",
+                        note=condition.note,
+                    )
+                if exception_applies is True:
+                    passed, op_detail = True, exception_detail
+        else:
+            user_occ, _ = profile.get_field_value("occupation")
+            if user_occ and str(user_occ).strip().lower() == condition.exception.strip().lower():
+                passed = True
+                op_detail = f"Exempted via '{condition.exception}' exception."
 
     # 9. Handle 'then_requires' clauses (e.g. KCC age > 60 requiring co-borrower)
     if condition.then_requires:
@@ -353,6 +366,16 @@ def evaluate_condition(
         is_disputed=bool(condition.disputed),
         note=condition.note,
     )
+
+
+def missing_condition_field(condition: ConditionDefinition, profile: CitizenProfile) -> Optional[str]:
+    if not profile.is_field_known(condition.field):
+        return condition.field
+    if condition.exception_value is not None:
+        result = evaluate_condition(condition, profile)
+        if result.status == CriterionStatus.UNKNOWN and result.field == condition.exception:
+            return result.field
+    return None
 
 
 def evaluate_eligibility(

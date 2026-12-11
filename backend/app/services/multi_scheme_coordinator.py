@@ -48,6 +48,8 @@ class MultiSchemeCoordinator:
         state: AgentState,
         db: Optional[Session] = None,
         schemes_to_evaluate: Optional[List[Any]] = None,
+        *,
+        commit: bool = True,
     ) -> List[SchemeOutcomeItem]:
         """
         Evaluates all candidate or configured schemes independently using the Phase 1 engine.
@@ -89,7 +91,7 @@ class MultiSchemeCoordinator:
 
         # If DB session provided, mark any old active evaluations stale before persisting new ones
         if db:
-            SchemeEvaluationRepository.mark_evaluations_stale(db, state.case_id)
+            SchemeEvaluationRepository.mark_evaluations_stale(db, state.case_id, commit=False)
 
         for scheme_def in schemes:
             s_id = scheme_def.scheme_id
@@ -167,6 +169,7 @@ class MultiSchemeCoordinator:
                     },
                     rules_version=scheme_def.schema_version or "2.0",
                     application_id=existing_app_id,
+                    commit=False,
                 )
 
         # Update AgentState
@@ -205,8 +208,10 @@ class MultiSchemeCoordinator:
                     "incomplete": incomplete,
                     "profile_fingerprint": current_fingerprint,
                 },
+                commit=False,
             )
-            db.commit()
+            if commit:
+                db.commit()
 
         return outcome_items
 

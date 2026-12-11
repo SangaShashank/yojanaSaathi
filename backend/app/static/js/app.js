@@ -10,92 +10,76 @@
 const I18N = {
   en: {
     brand_name: "Yojana Saathi",
-    brand_tagline: "AI Welfare-Access Assistant • Citizen & CSC/VLE",
     nav_home: "Home",
-    nav_chat: "Saathi Chat & Voice",
-    nav_profile: "Citizen Profile",
-    nav_schemes: "Scheme Discovery",
+    nav_chat: "Chat & voice",
+    nav_profile: "Profile",
+    nav_schemes: "Schemes",
     nav_applications: "Applications",
-    nav_documents: "Documents & OCR",
+    nav_documents: "Documents",
     nav_readiness: "Readiness",
-    nav_handoff: "Pre-Submission & Handoff",
-    nav_recovery: "Rejection & Recovery",
-    hero_badge: "✨ Agentic AI Welfare Access • Public Assistance",
-    hero_title: "Empowering Citizens & CSC Operators with Clear Welfare Guidance",
-    hero_desc: "Yojana Saathi guides citizens, small farmers, women, and rural beneficiaries through government scheme eligibility, document verification, preparation readiness, and rejection recovery. Speak or type in English, Hindi, or Telugu.",
-    disclaimer_heading: "Supported Curated Schemes Only:",
-    disclaimer_body: "Yojana Saathi assists with a curated dataset of supported central and state welfare programs. It does not claim exhaustive national coverage and does not perform direct live government portal submissions.",
-    card_start_title: "Start New Case",
-    card_start_desc: "Begin an assistance session. Chat or speak naturally to identify eligible schemes and collect profile facts.",
-    card_resume_title: "Continue Existing Case",
-    card_resume_desc: "Enter a Case ID to resume profile confirmation, document uploads, readiness evaluation, or recovery.",
-    card_vle_title: "CSC / VLE Operator Mode",
-    card_vle_desc: "Dedicated high-efficiency interface for Village Level Entrepreneurs. Manage citizen dossiers, manual edits, and handoff packets.",
-    feat_voice_title: "Multilingual Voice",
-    feat_voice_desc: "Speak in Hindi, Telugu, or English with browser audio playback and typed fallback.",
-    feat_confirm_title: "Human Confirmation",
-    feat_confirm_desc: "Extracted facts require your confirmation before deterministic eligibility checks.",
-    feat_multi_title: "Independent Tracks",
-    feat_multi_desc: "Apply for multiple schemes in parallel with isolated document and recovery states.",
-    feat_handoff_title: "CSC/VLE Handoff",
-    feat_handoff_desc: "Generate official reference sheets and dossiers ready for verified physical submission.",
-    welcome_chat_msg: "Namaste! I am your Yojana Saathi welfare assistant. Please tell me about yourself, your occupation, land ownership, annual income, or welfare schemes you need help with. You can type or use the microphone button below.",
-    chat_input_placeholder: "Type your message here... (e.g., 'I am a 32-year-old small farmer from Telangana with 2 acres of land')",
+    nav_handoff: "Handoff",
+    nav_recovery: "Recovery",
+    hero_title: "Find welfare schemes and prepare to apply.",
+    hero_desc: "Check eligibility, organize your documents and get help in English, Hindi or Telugu.",
+    disclaimer_body: "Yojana Saathi covers selected schemes. Submit applications through the relevant government portal or office.",
+    card_vle_title: "CSC/VLE workspace",
+    card_vle_desc: "Review a case, track readiness and prepare handoff documents.",
+    welcome_chat_msg: "Tell me which scheme you need help with, or share a little about your situation. You can type or record a message.",
+    chat_input_placeholder: "Type your message",
     btn_send: "Send",
-    transcript_label: "Heard:",
-    profile_title: "Citizen Profile",
-    profile_subtitle: "Confirmed attributes, unknown parameters, and pending proposed facts.",
-    confirmed_facts_title: "Authoritative Confirmed Facts",
-    unknown_facts_title: "Unknown / Unspecified Parameters",
-    unknown_facts_desc: "These fields have not been provided or confirmed. The eligibility engine strictly treats these as UNKNOWN (not 0, not false, and not assumed).",
-    pending_heading: "Proposed Profile Updates",
-    pending_desc: "Please review these facts extracted from your statements. Confirming will update your authoritative profile and re-evaluate scheme eligibility.",
-    schemes_title: "Supported Welfare Schemes",
-    schemes_subtitle: "All 13 supported schemes are evaluated deterministically. Schemes are displayed neutrally with no subjective scoring or ranking.",
-    apps_title: "Independent Application Tracks",
-    apps_subtitle: "Each selected scheme creates an isolated application with independent lifecycle, document verification, and recovery state.",
-    docs_title: "Document Requirements & OCR",
-    docs_subtitle: "Upload required certificates and identity records. Real OCR text extraction and discrepancy checking without automatic rejection.",
-    readiness_title: "Application Readiness Check",
-    readiness_subtitle: "Systematic readiness audit for profile completeness, verified documents, and handoff prerequisites.",
-    handoff_title: "Pre-Submission Review & CSC/VLE Handoff",
-    handoff_subtitle: "Compile verified application dossiers and physical CSC reference sheets ready for official operator submission.",
-    recovery_title: "Rejection Evidence & Stateful Recovery",
-    recovery_subtitle: "Bounded root-cause decoding and stateful recovery actions for rejected government welfare applications.",
+    transcript_label: "Transcript",
+    profile_title: "Profile",
+    profile_subtitle: "Review and update the details used to check eligibility.",
+    confirmed_facts_title: "Confirmed details",
+    unknown_facts_title: "Missing details",
+    unknown_facts_desc: "Add a missing detail to help check eligibility.",
+    pending_heading: "Review profile changes",
+    pending_desc: "Review these details before they are used to check eligibility.",
+    schemes_title: "Welfare schemes",
+    schemes_subtitle: "Check eligibility using your confirmed profile.",
+    apps_title: "Applications",
+    apps_subtitle: "Choose an application to manage its documents and next steps.",
+    docs_title: "Documents",
+    docs_subtitle: "Upload records and review the details we find in them.",
+    readiness_title: "Readiness",
+    readiness_subtitle: "See what needs attention before the application is ready for handoff.",
+    handoff_title: "Handoff",
+    handoff_subtitle: "Prepare documents for your CSC visit.",
+    recovery_title: "Recovery",
+    recovery_subtitle: "Add an official rejection notice or code to find your next steps.",
+    nav_workspace: "Workspace",
+    nav_preparation: "Application tools",
+    nav_voice: "Voice workspace",
+    start_case: "Start a case",
+    open_case: "Open a case",
+    home_chat_title: "Get help in chat",
+    home_chat_desc: "Type or speak to Saathi and review your profile details.",
+    home_chat_action: "Open chat",
+    home_schemes_title: "Explore the scheme catalog",
+    home_schemes_desc: "Browse supported programs and check eligibility using your profile.",
+    home_schemes_action: "Browse schemes",
+    home_operator_action: "Switch to operator mode",
+    chat_title: "Chat with Saathi",
+    chat_subtitle: "Answer questions to build your profile and check eligibility.",
   },
   hi: {
     brand_name: "योजना साथी",
-    brand_tagline: "एआई कल्याणकारी सहायता • नागरिक एवं सीएससी/वीएलई",
     nav_home: "होम",
-    nav_chat: "साथी चैट एवं आवाज़",
-    nav_profile: "नागरिक प्रोफ़ाइल",
-    nav_schemes: "योजना खोज",
+    nav_chat: "चैट और वॉइस",
+    nav_profile: "प्रोफ़ाइल",
+    nav_schemes: "योजनाएँ",
     nav_applications: "आवेदन",
-    nav_documents: "दस्तावेज़ एवं ओसीआर",
+    nav_documents: "दस्तावेज़",
     nav_readiness: "तैयारी स्थिति",
     nav_handoff: "हैंडऑफ़ दस्तावेज़",
     nav_recovery: "अस्वीकृति एवं सुधार",
-    hero_badge: "✨ एजेंटिक एआई कल्याणकारी पहुंच • सार्वजनिक सहायता",
-    hero_title: "नागरिकों और सीएससी संचालकों को स्पष्ट सरकारी योजना मार्गदर्शन",
-    hero_desc: "योजना साथी नागरिकों, छोटे किसानों, महिलाओं और ग्रामीण लाभार्थियों को पात्रता, दस्तावेज़ सत्यापन और अस्वीकृति सुधार में मार्गदर्शन करता है। हिंदी, तेलुगु या अंग्रेजी में बोलें या टाइप करें।",
-    disclaimer_heading: "केवल समर्थित योजनाएं:",
-    disclaimer_body: "योजना साथी समर्थित केंद्रीय और राज्य योजनाओं के साथ सहायता करता है। यह संपूर्ण राष्ट्रीय कवरेज का दावा नहीं करता और न ही सीधे सरकारी पोर्टल पर आवेदन जमा करता है।",
-    card_start_title: "नया केस शुरू करें",
-    card_start_desc: "सहायता सत्र शुरू करें। पात्र योजनाओं की पहचान और प्रोफ़ाइल जानकारी एकत्र करने के लिए बोलें या लिखें।",
-    card_resume_title: "मौजूदा केस जारी रखें",
-    card_resume_desc: "प्रोफ़ाइल पुष्टि, दस्तावेज़ अपलोड या सुधार जारी रखने के लिए केस आईडी दर्ज करें।",
-    card_vle_title: "सीएससी / वीएलई संचालक मोड",
-    card_vle_desc: "ग्राम स्तर के उद्यमियों के लिए समर्पित उच्च-दक्षता इंटरफ़ेस। नागरिक डोज़ियर और संदर्भ पत्र प्रबंधित करें।",
-    feat_voice_title: "बहुभाषी आवाज़",
-    feat_voice_desc: "हिंदी, तेलुगु या अंग्रेजी में बोलें और ब्राउज़र ऑडियो सुनें। टाइप करने का विकल्प सदैव उपलब्ध।",
-    feat_confirm_title: "मानव पुष्टि",
-    feat_confirm_desc: "नियम-आधारित पात्रता जांच से पहले आपकी सहमति आवश्यक है।",
-    feat_multi_title: "स्वतंत्र आवेदन",
-    feat_multi_desc: "अलग-अलग दस्तावेज़ों और पुनर्प्राप्ति स्थिति के साथ कई योजनाओं के लिए एक साथ आवेदन करें।",
-    feat_handoff_title: "सीएससी/वीएलई हैंडऑफ़",
-    feat_handoff_desc: "सत्यापित भौतिक प्रस्तुति के लिए आधिकारिक संदर्भ पत्र और डोज़ियर तैयार करें।",
-    welcome_chat_msg: "नमस्ते! मैं आपका योजना साथी सहायक हूँ। कृपया मुझे अपने बारे में, अपने व्यवसाय, भूमि स्वामित्व, वार्षिक आय या उन योजनाओं के बारे में बताएं जिनमें आपको सहायता चाहिए। आप नीचे दिए गए माइक से बोल सकते हैं या टाइप कर सकते हैं।",
-    chat_input_placeholder: "अपना संदेश यहाँ लिखें... (उदा. 'मैं तेलंगाना से 32 वर्षीय किसान हूँ और मेरे पास 2 एकड़ ज़मीन है')",
+    hero_title: "कल्याणकारी योजनाएँ खोजें और आवेदन की तैयारी करें।",
+    hero_desc: "पात्रता जाँचें, दस्तावेज़ व्यवस्थित करें और हिंदी, तेलुगु या अंग्रेज़ी में सहायता पाएँ।",
+    disclaimer_body: "योजना साथी चुनिंदा योजनाओं में सहायता करता है। आवेदन संबंधित सरकारी पोर्टल या कार्यालय में जमा करें।",
+    card_vle_title: "CSC/VLE कार्यस्थान",
+    card_vle_desc: "केस की समीक्षा करें और सौंपने के लिए दस्तावेज़ तैयार करें।",
+    welcome_chat_msg: "बताएँ कि किस योजना में सहायता चाहिए, या अपनी स्थिति के बारे में थोड़ा बताएँ। आप लिख सकते हैं या संदेश रिकॉर्ड कर सकते हैं।",
+    chat_input_placeholder: "अपना संदेश लिखें",
     btn_send: "भेजें",
     transcript_label: "सुना गया:",
     profile_title: "नागरिक प्रोफ़ाइल",
@@ -117,40 +101,39 @@ const I18N = {
     handoff_subtitle: "आधिकारिक संचालक प्रस्तुति के लिए सत्यापित आवेदन डोज़ियर और सीएससी संदर्भ पत्र संकलित करें।",
     recovery_title: "अस्वीकृति प्रमाण एवं स्थिति सुधार",
     recovery_subtitle: "अस्वीकृत सरकारी कल्याणकारी आवेदनों के मूल कारण की पहचान और सुधारात्मक कार्रवाई।",
+    nav_workspace: "कार्यस्थान",
+    nav_preparation: "आवेदन के साधन",
+    nav_voice: "वॉइस कार्यस्थान",
+    start_case: "नया केस शुरू करें",
+    open_case: "केस खोलें",
+    home_chat_title: "चैट में सहायता पाएँ",
+    home_chat_desc: "साथी से लिखकर या बोलकर बात करें और अपनी प्रोफ़ाइल की समीक्षा करें।",
+    home_chat_action: "चैट खोलें",
+    home_schemes_title: "योजनाएँ देखें",
+    home_schemes_desc: "हर योजना की पात्रता और आवश्यक दस्तावेज़ जानें।",
+    home_schemes_action: "योजनाएँ ब्राउज़ करें",
+    home_operator_action: "ऑपरेटर मोड खोलें",
+    chat_title: "साथी से बात करें",
+    chat_subtitle: "प्रोफ़ाइल बनाने और पात्रता जाँचने के लिए सवालों के जवाब दें।",
   },
   te: {
     brand_name: "యోజన సాథి",
-    brand_tagline: "AI సంక్షేమ ప్రాప్యత సహాయకుడు • పౌరుడు మరియు CSC/VLE",
     nav_home: "హోమ్",
-    nav_chat: "సాథి చాట్ & వాయిస్",
-    nav_profile: "పౌర ప్రొఫైల్",
-    nav_schemes: "పథకాల అన్వేషణ",
+    nav_chat: "చాట్ మరియు వాయిస్",
+    nav_profile: "ప్రొఫైల్",
+    nav_schemes: "పథకాలు",
     nav_applications: "దరఖాస్తులు",
-    nav_documents: "పత్రాలు & OCR",
+    nav_documents: "పత్రాలు",
     nav_readiness: "సిద్ధత తనిఖీ",
     nav_handoff: "సమర్పణ పూర్వ పత్రాలు",
     nav_recovery: "తిరస్కరణ & పునరుద్ధరణ",
-    hero_badge: "✨ ఏజెంటిక్ AI సంక్షేమ ప్రాప్యత • ప్రజా సహాయం",
-    hero_title: "పౌరులు మరియు CSC ఆపరేటర్లకు స్పష్టమైన సంక్షేమ పథక మార్గదర్శకత్వం",
-    hero_desc: "యోజన సాథి పౌరులు, చిన్న రైతులు, మహిళలు మరియు గ్రామీణ లబ్ధిదారులకు పథకాల అర్హత, పత్రాల ధృవీకరణ మరియు పునరుద్ధరణలో సహాయం చేస్తుంది. తెలుగు, హిందీ లేదా ఇంగ్లీషులో మాట్లాడండి లేదా టైప్ చేయండి.",
-    disclaimer_heading: "మద్దతు ఉన్న పథకాలు మాత్రమే:",
-    disclaimer_body: "యోజన సాథి ఎంపిక చేసిన కేంద్ర మరియు రాష్ట్ర సంక్షేమ పథకాలకు మాత్రమే మార్గదర్శనం చేస్తుంది. ఇది ప్రభుత్వ పోర్టల్ సమర్పణలను నేరుగా చేయదు.",
-    card_start_title: "కొత్త కేస్ ప్రారంభించండి",
-    card_start_desc: "సహాయక సెషన్ ప్రారంభించండి. అర్హత గల పథకాలను కనుగొనడానికి మాట్లాడండి లేదా టైప్ చేయండి.",
-    card_resume_title: "ఉన్న కేస్ కొనసాగించండి",
-    card_resume_desc: "ప్రొఫైల్ ధృవీకరణ లేదా పత్రాల అప్‌లోడ్ కొనసాగించడానికి కేస్ ID నమోదు చేయండి.",
-    card_vle_title: "CSC / VLE ఆపరేటర్ మోడ్",
-    card_vle_desc: "గ్రామ స్థాయి వ్యవస్థాపకుల కోసం ప్రత్యేక అధిక-సామర్థ్య ఇంటర్‌ఫేస్. పౌరుల డాసియర్లు మరియు రిఫరెన్స్ షీట్లను నిర్వహించండి.",
-    feat_voice_title: "బహుభాషా వాయిస్",
-    feat_voice_desc: "తెలుగు, హిందీ లేదా ఇంగ్లీషులో మాట్లాడండి మరియు బ్రౌజర్ ఆడియో వినండి.",
-    feat_confirm_title: "మానవ ధృవీకరణ",
-    feat_confirm_desc: "అర్హత గణనకు ముందు మీ నిర్ధారణ తప్పనిసరి.",
-    feat_multi_title: "స్వతంత్ర ట్రాక్స్",
-    feat_multi_desc: "ఒకేసారి బహుళ పథకాలకు స్వతంత్ర పత్రాలు మరియు పునరుద్ధరణ స్థితులతో దరఖాస్తు చేసుకోండి.",
-    feat_handoff_title: "CSC/VLE హ్యాండ్‌ఆఫ్",
-    feat_handoff_desc: "ధృవీకరించబడిన సమర్పణ కోసం అధికారిక రిఫరెన్స్ షీట్లు మరియు డాసియర్లను రూపొందించండి.",
-    welcome_chat_msg: "నమస్కారం! నేను మీ యోజన సాథి సంక్షేమ సహాయకుడిని. దయచేసి మీ గురించి, మీ వృత్తి, భూమి యాజమాన్యం, వార్షిక ఆదాయం లేదా మీకు కావాల్సిన పథకాల గురించి చెప్పండి. మైక్ ద్వారా మాట్లాడవచ్చు లేదా టైప్ చేయవచ్చు.",
-    chat_input_placeholder: "మీ సందేశాన్ని ఇక్కడ టైప్ చేయండి... (ఉదా. 'నేను తెలంగాణ నుండి 32 ఏళ్ల రైతును, నాకు 2 ఎకరాల భూమి ఉంది')",
+    hero_title: "సంక్షేమ పథకాలను కనుగొని దరఖాస్తుకు సిద్ధం కండి.",
+    hero_desc: "అర్హతను తెలుసుకోండి, పత్రాలను సిద్ధం చేసుకోండి, తెలుగు, హిందీ లేదా ఆంగ్లంలో సహాయం పొందండి.",
+    disclaimer_body: "యోజన సాథి ఎంపిక చేసిన పథకాలకు సహాయం అందిస్తుంది. సంబంధిత ప్రభుత్వ పోర్టల్ లేదా కార్యాలయంలో దరఖాస్తును సమర్పించండి.",
+    card_vle_title: "CSC/VLE కార్యస్థలం",
+    card_vle_desc: "కేసును సమీక్షించి, హ్యాండ్‌ఆఫ్ కోసం పత్రాలను సిద్ధం చేయండి.",
+    welcome_chat_msg: "మీకు ఏ పథకంలో సహాయం కావాలో చెప్పండి లేదా మీ పరిస్థితి గురించి తెలియజేయండి. మీరు టైప్ చేయవచ్చు లేదా సందేశాన్ని రికార్డ్ చేయవచ్చు.",
+    chat_input_placeholder: "మీ సందేశాన్ని టైప్ చేయండి",
     btn_send: "పంపండి",
     transcript_label: "విన్నది:",
     profile_title: "పౌర ప్రొఫైల్",
@@ -172,6 +155,20 @@ const I18N = {
     handoff_subtitle: "అధికారిక సమర్పణ కోసం డాసియర్ మరియు CSC రిఫరెన్స్ షీట్‌ను సిద్ధం చేయండి.",
     recovery_title: "తిరస్కరణ ఆధారాలు & పునరుద్ధరణ",
     recovery_subtitle: "తిరస్కరించబడిన దరఖాస్తుల మూల కారణాన్ని గుర్తించి సరిదిద్దే చర్యలు చేపట్టండి.",
+    nav_workspace: "కార్యస్థలం",
+    nav_preparation: "దరఖాస్తు సాధనాలు",
+    nav_voice: "వాయిస్ కార్యస్థలం",
+    start_case: "కొత్త కేసు ప్రారంభించండి",
+    open_case: "కేసు తెరవండి",
+    home_chat_title: "చాట్‌లో సహాయం పొందండి",
+    home_chat_desc: "సాథితో టైప్ చేసి లేదా మాట్లాడి మీ ప్రొఫైల్ వివరాలను సమీక్షించండి.",
+    home_chat_action: "చాట్ తెరవండి",
+    home_schemes_title: "పథకాలను చూడండి",
+    home_schemes_desc: "ప్రతి పథకం అర్హత మరియు అవసరమైన పత్రాలను తెలుసుకోండి.",
+    home_schemes_action: "పథకాలను అన్వేషించండి",
+    home_operator_action: "ఆపరేటర్ మోడ్ తెరవండి",
+    chat_title: "సాథితో చాట్ చేయండి",
+    chat_subtitle: "ప్రొఫైల్‌ను రూపొందించి అర్హతను తనిఖీ చేయడానికి ప్రశ్నలకు సమాధానం ఇవ్వండి.",
   }
 };
 
@@ -264,25 +261,62 @@ function updateUrlParams() {
   url.searchParams.set('lang', state.language);
   url.searchParams.set('mode', state.mode);
   window.history.replaceState({}, '', url);
+  const voiceLink = document.getElementById('voice-workspace-link');
+  if (voiceLink) {
+    const params = new URLSearchParams({ lang: state.language });
+    if (state.caseId) params.set('case_id', state.caseId);
+    voiceLink.href = `/voice?${params}`;
+  }
 }
 
 // =========================================================================
 // 4. NAVIGATION & VIEW SWITCHING
 // =========================================================================
 function bindNavigation() {
-  const navTabs = document.querySelectorAll('.nav-tab');
-  navTabs.forEach(tab => {
-    tab.addEventListener('click', () => {
-      const targetView = tab.getAttribute('data-view');
-      switchView(targetView);
-    });
+  const navTabs = [...document.querySelectorAll('.nav-tab')];
+  const toggle = document.getElementById('nav-toggle');
+  const sidebar = document.getElementById('workspace-sidebar');
+  const backdrop = document.getElementById('nav-backdrop');
+  const mobile = window.matchMedia('(max-width: 800px)');
+
+  function setNavigationOpen(open, restoreFocus = false) {
+    sidebar.classList.toggle('is-open', open);
+    backdrop.hidden = !open;
+    document.querySelector('.workspace-shell').inert = open;
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) sidebar.querySelector('[aria-selected="true"]')?.focus();
+    else if (restoreFocus) toggle.focus();
+  }
+
+  toggle.addEventListener('click', () => setNavigationOpen(backdrop.hidden));
+  backdrop.addEventListener('click', () => setNavigationOpen(false, true));
+  mobile.addEventListener('change', () => setNavigationOpen(false));
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !backdrop.hidden) setNavigationOpen(false, true);
   });
 
-  const logo = document.getElementById('brand-logo');
-  if (logo) {
-    logo.addEventListener('click', () => switchView('landing'));
-    logo.addEventListener('keydown', (e) => { if (e.key === 'Enter') switchView('landing'); });
+  function navigate(view) {
+    const fromDrawer = !backdrop.hidden;
+    setNavigationOpen(false);
+    switchView(view);
+    if (fromDrawer) document.getElementById('main-content').focus({ preventScroll: true });
   }
+
+  navTabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => navigate(tab.dataset.view));
+    tab.addEventListener('keydown', event => {
+      const destinations = {
+        ArrowUp: (index - 1 + navTabs.length) % navTabs.length,
+        ArrowDown: (index + 1) % navTabs.length,
+        Home: 0,
+        End: navTabs.length - 1,
+      };
+      if (!(event.key in destinations)) return;
+      event.preventDefault();
+      navTabs[destinations[event.key]].focus();
+    });
+  });
+  document.getElementById('brand-logo').addEventListener('click', () => navigate('landing'));
 }
 
 function switchView(viewName) {
@@ -291,11 +325,14 @@ function switchView(viewName) {
   document.querySelectorAll('.nav-tab').forEach(tab => {
     const isTarget = tab.getAttribute('data-view') === viewName;
     tab.classList.toggle('active', isTarget);
-    tab.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+    tab.setAttribute('aria-selected', String(isTarget));
+    tab.tabIndex = isTarget ? 0 : -1;
   });
 
   document.querySelectorAll('.view-panel').forEach(panel => {
-    panel.classList.toggle('active', panel.id === `view-${viewName}`);
+    const isTarget = panel.id === `view-${viewName}`;
+    panel.hidden = !isTarget;
+    panel.classList.toggle('active', isTarget);
   });
 
   // Trigger view-specific refreshes
@@ -307,7 +344,7 @@ function switchView(viewName) {
   else if (viewName === 'handoff') renderHandoffView();
   else if (viewName === 'recovery') renderRecoveryView();
 
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  window.scrollTo({ top: 0 });
 }
 
 // =========================================================================
@@ -316,6 +353,7 @@ function switchView(viewName) {
 function applyLanguage(lang) {
   state.language = lang;
   const dict = I18N[lang] || I18N.en;
+  document.documentElement.lang = lang;
 
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const key = el.getAttribute('data-i18n');
@@ -348,6 +386,23 @@ function bindHeaderControls() {
     });
   }
 
+  document.getElementById('btn-grant-operator')?.addEventListener('click', async () => {
+    try {
+      const result = await window.api.changeOperatorAccess(state.caseId, 'POST');
+      showCaseKey(result.access_key, `Share this key and case ID ${state.caseId} with your chosen operator. It replaces any earlier operator key.`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+  document.getElementById('btn-revoke-operator')?.addEventListener('click', async () => {
+    try {
+      await window.api.changeOperatorAccess(state.caseId, 'DELETE');
+      showToast('Operator access revoked.', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
   const openModalBtn = document.getElementById('btn-open-case-modal');
   if (openModalBtn) openModalBtn.addEventListener('click', () => openModal('modal-open-case'));
 
@@ -371,11 +426,10 @@ function applyMode(mode) {
   const isVle = mode === 'vle';
   const vleBar = document.getElementById('vle-operator-bar');
   const modeLabel = document.getElementById('mode-label');
-  const modeIcon = document.getElementById('mode-icon');
 
   if (vleBar) vleBar.style.display = isVle ? 'flex' : 'none';
-  if (modeLabel) modeLabel.textContent = isVle ? 'CSC / VLE Mode' : 'Citizen Mode';
-  if (modeIcon) modeIcon.textContent = isVle ? '🏢' : '👤';
+  if (modeLabel) modeLabel.textContent = isVle ? 'Operator mode' : 'Citizen mode';
+  document.getElementById('mode-toggle-btn')?.setAttribute('aria-pressed', String(isVle));
 
   document.body.classList.toggle('mode-vle-active', isVle);
   updateUrlParams();
@@ -384,22 +438,29 @@ function applyMode(mode) {
 function updateCaseHeaderBadge() {
   const badge = document.getElementById('case-status-badge');
   const badgeText = document.getElementById('case-badge-text');
+  const badgeStage = document.getElementById('case-badge-stage');
   const vleCaseId = document.getElementById('vle-case-id');
   const vleStage = document.getElementById('vle-stage');
   const vleGaps = document.getElementById('vle-gaps-count');
   const vleApps = document.getElementById('vle-apps-count');
+  for (const id of ['btn-grant-operator', 'btn-revoke-operator']) {
+    const button = document.getElementById(id);
+    if (button) button.hidden = !state.caseId || state.caseData?.access_role !== 'owner';
+  }
 
   if (!state.caseId) {
     if (badge) badge.className = 'case-badge';
-    if (badgeText) badgeText.textContent = 'No Active Case';
+    if (badgeText) badgeText.textContent = 'No active case';
+    if (badgeStage) badgeStage.textContent = '';
     if (vleCaseId) vleCaseId.textContent = 'None';
     return;
   }
 
-  const shortId = state.caseId.slice(0, 8);
+  const shortId = state.caseId.replace(/^CASE-/, '').slice(0, 6);
   const stage = state.caseData ? state.caseData.stage : 'ACTIVE';
   if (badge) badge.className = 'case-badge active';
-  if (badgeText) badgeText.textContent = `Case #${shortId} • ${stage}`;
+  if (badgeText) badgeText.textContent = `Case ${shortId}`;
+  if (badgeStage) badgeStage.textContent = displayStatus(stage);
   if (vleCaseId) vleCaseId.textContent = state.caseId;
   if (vleStage) vleStage.textContent = stage;
 
@@ -423,7 +484,6 @@ async function createNewCase(goal) {
     updateUrlParams();
     updateCaseHeaderBadge();
     closeModal('modal-new-case');
-    showToast(`Case #${res.case_id.slice(0, 8)} created successfully`, 'success');
     
     // Clear chat and add welcome
     clearChatMessages();
@@ -431,21 +491,33 @@ async function createNewCase(goal) {
 
     await refreshCaseState();
     switchView('chat');
+    showCaseKey(res.access_key, `Save this key and case ID ${res.case_id} to reopen the case on another browser.`);
   } catch (err) {
     showToast(`Failed to create case: ${err.message}`, 'error');
   }
 }
 
-async function loadCase(caseId) {
+function showCaseKey(key, instructions) {
+  document.getElementById('case-key-value').value = key;
+  document.getElementById('case-key-instructions').textContent = instructions;
+  openModal('modal-case-key');
+}
+
+async function loadCase(caseId, key) {
   if (!caseId) return;
   try {
+    if (key) await window.api.openCaseSession(caseId, key);
     const caseData = await window.api.getCase(caseId);
+    if (state.caseId !== caseId) {
+      clearChatMessages();
+    }
     state.caseId = caseId;
     state.caseData = caseData;
     localStorage.setItem('yojana_case_id', caseId);
     updateUrlParams();
     updateCaseHeaderBadge();
     closeModal('modal-open-case');
+    document.getElementById('open-case-key').value = '';
     showToast(`Loaded Case #${caseId.slice(0, 8)}`, 'success');
 
     await refreshCaseState();
@@ -476,12 +548,9 @@ async function refreshCaseState() {
       appsData.applications.forEach(app => {
         state.applications[app.application_id] = app;
       });
-      // Set active application if none selected or not in map
-      const appIds = Object.keys(state.applications);
-      if (appIds.length > 0 && (!state.activeApplicationId || !state.applications[state.activeApplicationId])) {
-        state.activeApplicationId = appIds[0];
-      }
     }
+    const activeId = caseData.active_application_id;
+    state.activeApplicationId = state.applications[activeId] ? activeId : Object.keys(state.applications)[0] || null;
 
     updateCaseHeaderBadge();
     updatePendingConfirmationBanner();
@@ -505,27 +574,18 @@ async function refreshCaseState() {
 // 7. LANDING PAGE ACTIONS
 // =========================================================================
 function bindLandingActions() {
-  const btnStart = document.getElementById('btn-landing-start');
-  const cardStart = document.getElementById('card-start-case');
-  const btnResume = document.getElementById('btn-landing-resume');
-  const cardResume = document.getElementById('card-resume-case');
-  const btnVle = document.getElementById('btn-landing-vle');
-  const cardVle = document.getElementById('card-vle-mode');
-
-  const triggerStart = () => openModal('modal-new-case');
-  const triggerResume = () => openModal('modal-open-case');
-  const triggerVle = () => {
+  document.getElementById('btn-landing-start').addEventListener('click', () => openModal('modal-new-case'));
+  document.getElementById('btn-landing-resume').addEventListener('click', () => openModal('modal-open-case'));
+  document.getElementById('btn-home-chat').addEventListener('click', () => {
+    if (state.caseId) switchView('chat');
+    else openModal('modal-new-case');
+  });
+  document.getElementById('btn-home-schemes').addEventListener('click', () => switchView('schemes'));
+  document.getElementById('btn-landing-vle').addEventListener('click', () => {
     applyMode('vle');
-    if (!state.caseId) openModal('modal-new-case');
-    else switchView('profile');
-  };
-
-  if (btnStart) btnStart.addEventListener('click', (e) => { e.stopPropagation(); triggerStart(); });
-  if (cardStart) cardStart.addEventListener('click', triggerStart);
-  if (btnResume) btnResume.addEventListener('click', (e) => { e.stopPropagation(); triggerResume(); });
-  if (cardResume) cardResume.addEventListener('click', triggerResume);
-  if (btnVle) btnVle.addEventListener('click', (e) => { e.stopPropagation(); triggerVle(); });
-  if (cardVle) cardVle.addEventListener('click', triggerVle);
+    if (state.caseId) switchView('profile');
+    else openModal('modal-open-case');
+  });
 }
 
 // =========================================================================
@@ -568,12 +628,13 @@ async function sendUserMessage(text) {
     const res = await window.api.sendMessage(state.caseId, text);
     hideChatLoading();
 
-    let responseMsg = res.message || "Message processed.";
-    addChatMessage('agent', responseMsg);
+    const responseMsg = res.message;
+    const showResponse = responseMsg && responseMsg !== 'Message processed.';
+    if (showResponse) addChatMessage('agent', responseMsg);
 
     // If confirmation required, show interactive confirmation card in chat
     if (res.confirmation_required && res.changes && res.changes.length > 0) {
-      renderChatConfirmationCard(res.changes);
+      renderChatConfirmationCard(res.changes, res.confirmation_id, res.profile_version);
     } else {
       // If message was conversational or didn't propose changes, check for next question
       await promptNextAgentQuestion();
@@ -583,11 +644,11 @@ async function sendUserMessage(text) {
     await refreshCaseState();
 
     // Trigger TTS speech playback if available
-    speakResponseText(responseMsg);
+    if (showResponse) speakResponseText(responseMsg);
 
   } catch (err) {
     hideChatLoading();
-    addChatMessage('agent', `⚠️ Could not process message: ${err.message}`);
+    addChatMessage('agent', `Could not process message: ${err.message}`);
     showToast(`Error sending message: ${err.message}`, 'error');
   }
 }
@@ -613,28 +674,17 @@ function addChatMessage(sender, text) {
 
   const senderRow = document.createElement('div');
   senderRow.className = 'msg-sender-row';
-  senderRow.style.display = 'flex';
-  senderRow.style.alignItems = 'center';
-  senderRow.style.justifyContent = 'space-between';
-  senderRow.style.gap = '8px';
 
   const senderLabel = document.createElement('div');
   senderLabel.className = 'msg-sender';
-  senderLabel.textContent = sender === 'user' ? (state.mode === 'vle' ? 'CSC Operator' : 'Citizen') : 'Saathi AI';
+  senderLabel.textContent = sender === 'user' ? (state.mode === 'vle' ? 'CSC Operator' : 'Citizen') : 'Saathi';
   senderRow.appendChild(senderLabel);
 
   if (sender === 'agent') {
     const listenBtn = document.createElement('button');
     listenBtn.className = 'btn-msg-listen';
     listenBtn.title = 'Listen to this message';
-    listenBtn.innerHTML = '🔊 Listen';
-    listenBtn.style.background = 'none';
-    listenBtn.style.border = '1px solid rgba(255,255,255,0.15)';
-    listenBtn.style.borderRadius = '12px';
-    listenBtn.style.fontSize = '0.72rem';
-    listenBtn.style.padding = '2px 8px';
-    listenBtn.style.color = '#94a3b8';
-    listenBtn.style.cursor = 'pointer';
+    listenBtn.textContent = 'Listen';
     listenBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       speakResponseText(text);
@@ -678,7 +728,8 @@ function hideChatLoading() {
   if (el) el.remove();
 }
 
-function renderChatConfirmationCard(changes) {
+function renderChatConfirmationCard(changes, confirmationId, version) {
+  const caseId = state.caseId;
   const container = document.getElementById('chat-messages');
   if (!container) return;
 
@@ -693,7 +744,7 @@ function renderChatConfirmationCard(changes) {
       <div class="change-diff-row">
         <strong class="field-name">${escapeHtml(fieldName)}:</strong>
         <span class="old-val">${escapeHtml(String(prevVal))}</span>
-        <span class="arrow">➔</span>
+        <span class="arrow" aria-hidden="true">→</span>
         <span class="new-val">${escapeHtml(String(newVal))}</span>
       </div>
     `;
@@ -708,28 +759,24 @@ function renderChatConfirmationCard(changes) {
       ${changesHtml}
     </div>
     <div class="confirm-card-actions">
-      <button class="btn btn-success btn-sm btn-chat-confirm">✓ Confirm Facts</button>
-      <button class="btn btn-danger btn-sm btn-chat-reject">✗ Reject</button>
+      <button class="btn btn-success btn-sm btn-chat-confirm">Confirm Facts</button>
+      <button class="btn btn-danger btn-sm btn-chat-reject">Reject</button>
     </div>
   `;
 
   card.querySelector('.btn-chat-confirm').addEventListener('click', async () => {
     try {
-      const res = await window.api.confirmProfile(state.caseId);
-      card.innerHTML = `<div class="badge badge-success">✓ Profile Facts Confirmed</div>`;
-      showToast("Profile facts confirmed! Eligibility recalculated.", "success");
-
-      let nextMsg = res.agent_message;
-      if (!nextMsg) {
-        nextMsg = "Your facts are confirmed! Checking what else is needed...";
-      }
-      addChatMessage('agent', nextMsg);
-      speakResponseText(nextMsg);
+      const res = await window.api.reviewProfile(caseId, 'confirm', confirmationId, version);
+      card.innerHTML = `<div class="badge badge-success">Profile details confirmed</div>`;
 
       await refreshCaseState();
-
-      // Trigger the proactive agent question loop
-      await promptNextAgentQuestion();
+      if (res.agent_message) addChatMessage('agent', res.agent_message);
+      if (res.agent_question) {
+        renderAgentQuestionCard(res.agent_question);
+        speakResponseText(res.agent_question.question);
+      } else if (res.agent_message) {
+        speakResponseText(res.agent_message);
+      }
     } catch (err) {
       showToast(`Confirmation failed: ${err.message}`, "error");
     }
@@ -737,8 +784,8 @@ function renderChatConfirmationCard(changes) {
 
   card.querySelector('.btn-chat-reject').addEventListener('click', async () => {
     try {
-      const res = await window.api.rejectProfile(state.caseId);
-      card.innerHTML = `<div class="badge badge-danger">✗ Proposed Facts Rejected</div>`;
+      const res = await window.api.reviewProfile(caseId, 'reject', confirmationId, version);
+      card.innerHTML = `<div class="badge badge-danger">Proposed Facts Rejected</div>`;
       showToast("Proposed facts rejected. Profile unchanged.", "info");
 
       const rejectMsg = res.message || "Understood. The proposed facts were rejected and your confirmed profile was not changed. Please tell me your correct details whenever you are ready.";
@@ -765,7 +812,7 @@ async function promptNextAgentQuestion() {
     const qData = await window.api.getNextAgentQuestion(state.caseId);
     if (!qData || !qData.has_question) {
       if (qData && qData.message) {
-        addChatMessage('agent', `🎉 ${qData.message}`);
+        addChatMessage('agent', `${qData.message}`);
       }
       return;
     }
@@ -783,7 +830,7 @@ function renderAgentQuestionCard(qData) {
   card.className = 'agent-question-card';
 
   const contextBadge = qData.scheme_context 
-    ? `<span class="agent-question-context">🎯 ${escapeHtml(qData.scheme_context)}</span>`
+    ? `<span class="agent-question-context">${escapeHtml(qData.scheme_context)}</span>`
     : '';
 
   let repliesHtml = '';
@@ -800,13 +847,12 @@ function renderAgentQuestionCard(qData) {
   }
 
   card.innerHTML = `
-    <div class="agent-question-header" style="display:flex; justify-content:space-between; align-items:center;">
-      <div style="display:flex; align-items:center; gap:8px;">
-        <span class="badge badge-info">Saathi Question</span>
+    <div class="agent-question-header">
+      <div class="question-context">
         ${contextBadge}
       </div>
-      <button class="btn-question-listen" title="Listen to question" style="background:none; border:1px solid rgba(255,255,255,0.2); border-radius:12px; font-size:0.75rem; padding:2px 10px; color:#38bdf8; cursor:pointer;">
-        🔊 Listen
+      <button class="btn-question-listen" title="Listen to question">
+        Listen
       </button>
     </div>
     <div class="agent-question-text">${escapeHtml(qData.question)}</div>
@@ -887,7 +933,7 @@ function bindVoiceControls() {
     discardTranscriptBtn.addEventListener('click', () => {
       if (transcriptBar) transcriptBar.style.display = 'none';
       state.currentAudioBlob = null;
-      updateVoiceStateLabel('Click mic to speak');
+      updateVoiceStateLabel('Record a voice message');
     });
   }
 
@@ -927,7 +973,11 @@ async function startVoiceRecording() {
     state.recordingStartTime = Date.now();
 
     const micBtn = document.getElementById('btn-voice-mic');
-    if (micBtn) micBtn.classList.add('recording');
+    if (micBtn) {
+      micBtn.classList.add('recording');
+      micBtn.setAttribute('aria-label', 'Stop voice recording');
+      document.getElementById('voice-button-label').textContent = 'Stop';
+    }
     updateVoiceStateLabel('Recording... Speak now');
 
     const timer = document.getElementById('voice-timer');
@@ -954,7 +1004,11 @@ function stopVoiceRecording() {
     state.isRecording = false;
 
     const micBtn = document.getElementById('btn-voice-mic');
-    if (micBtn) micBtn.classList.remove('recording');
+    if (micBtn) {
+      micBtn.classList.remove('recording');
+      micBtn.setAttribute('aria-label', 'Start voice recording');
+      document.getElementById('voice-button-label').textContent = 'Record';
+    }
 
     clearInterval(state.recordingTimerId);
     const timer = document.getElementById('voice-timer');
@@ -978,20 +1032,20 @@ async function processVoiceUpload(audioBlob) {
       transcriptInput.value = res.transcript || '';
     }
 
-    addChatMessage('user', `🎙️ "${res.transcript}"`);
+    addChatMessage('user', `Voice: "${res.transcript}"`);
 
     const agentReply = res.response_text || (res.voice_response ? res.voice_response.speakable_text : (res.message || "Voice turn processed."));
     addChatMessage('agent', agentReply);
 
     // If confirmation required, show interactive confirmation card in chat
     if (res.confirmation_required && res.changes && res.changes.length > 0) {
-      renderChatConfirmationCard(res.changes);
+      renderChatConfirmationCard(res.changes, res.confirmation_id, res.profile_version);
     } else {
       // If voice message was conversational or didn't propose changes, check for next question
       await promptNextAgentQuestion();
     }
 
-    updateVoiceStateLabel('Click mic to speak');
+    updateVoiceStateLabel('Record a voice message');
     await refreshCaseState();
 
     // Browser SpeechSynthesis playback
@@ -999,9 +1053,9 @@ async function processVoiceUpload(audioBlob) {
 
   } catch (err) {
     hideChatLoading();
-    updateVoiceStateLabel('Click mic to speak');
+    updateVoiceStateLabel('Record a voice message');
     showToast(`Voice transcription failed: ${err.message}. You can continue by typing.`, "warning");
-    addChatMessage('agent', "⚠️ Voice transcription encountered an issue. You can continue typing seamlessly.");
+    addChatMessage('agent', "Voice transcription encountered an issue. You can continue typing seamlessly.");
   }
 }
 
@@ -1059,11 +1113,13 @@ function bindProfileActions() {
   if (btnConfirm) {
     btnConfirm.addEventListener('click', async () => {
       try {
-        const res = await window.api.confirmProfile(state.caseId);
-        showToast("Profile changes confirmed. Evaluations updated.", "success");
-        let nextMsg = res.agent_message || "Profile changes confirmed! Navigate to 'Scheme Discovery' to re-evaluate eligible programs.";
-        addChatMessage('agent', nextMsg);
+        const proposal = state.profile?.pending_confirmation;
+        if (!proposal) return;
+        const res = await window.api.reviewProfile(state.caseId, 'confirm', proposal.confirmation_id, state.profile.version);
+        showToast("Profile changes confirmed.", "success");
         await refreshCaseState();
+        if (res.agent_message) addChatMessage('agent', res.agent_message);
+        if (res.agent_question) renderAgentQuestionCard(res.agent_question);
       } catch (err) {
         showToast(`Confirmation failed: ${err.message}`, "error");
       }
@@ -1074,7 +1130,9 @@ function bindProfileActions() {
   if (btnReject) {
     btnReject.addEventListener('click', async () => {
       try {
-        const res = await window.api.rejectProfile(state.caseId);
+        const proposal = state.profile?.pending_confirmation;
+        if (!proposal) return;
+        const res = await window.api.reviewProfile(state.caseId, 'reject', proposal.confirmation_id, state.profile.version);
         showToast("Proposed changes rejected. Confirmed profile remains unchanged.", "info");
         let rejectMsg = res.message || "Proposed changes rejected. Confirmed profile unchanged.";
         addChatMessage('agent', rejectMsg);
@@ -1158,7 +1216,7 @@ function renderProfileView() {
           <td><span class="badge badge-success">CONFIRMED</span></td>
           <td>
             <button class="btn btn-ghost btn-sm edit-field-trigger" data-field="${escapeHtml(key)}" data-val="${escapeHtml(String(val))}">
-              ✏️ Edit
+              Edit
             </button>
           </td>
         </tr>
@@ -1215,9 +1273,9 @@ function updatePendingConfirmationBanner() {
       <div class="pending-change-item">
         <div class="change-field">${escapeHtml(c.field)}</div>
         <div class="change-diff">
-          <span class="old-diff">${escapeHtml(String(c.old_value !== null ? c.old_value : 'UNKNOWN'))}</span>
-          <span class="arrow-diff">➔</span>
-          <span class="new-diff">${escapeHtml(String(c.new_value))}</span>
+          <span class="old-diff">${escapeHtml(String(c.previous ?? 'UNKNOWN'))}</span>
+          <span class="arrow-diff" aria-hidden="true">→</span>
+          <span class="new-diff">${escapeHtml(String(c.proposed ?? 'UNKNOWN'))}</span>
         </div>
       </div>
     `).join('');
@@ -1253,7 +1311,7 @@ function updateManualEditInputForCurrentField(presetValue = null) {
 
   if (questionEl) {
     if (meta && meta.question) {
-      questionEl.textContent = `💡 Question: "${meta.question}"`;
+      questionEl.textContent = `Question: "${meta.question}"`;
       questionEl.style.display = 'block';
     } else {
       questionEl.style.display = 'none';
@@ -1338,7 +1396,7 @@ function bindSchemeActions() {
         showToast(`Scheme evaluation failed: ${err.message}`, 'error');
       } finally {
         btnEval.disabled = false;
-        btnEval.textContent = "⚡ Evaluate All Schemes";
+        btnEval.textContent = "Check eligibility";
       }
     });
   }
@@ -1371,7 +1429,7 @@ function bindSchemeActions() {
         showToast(`Could not create applications: ${err.message}`, 'error');
       } finally {
         btnCreateApps.disabled = false;
-        btnCreateApps.innerHTML = `Create Applications (<span id="selected-schemes-count">0</span>)`;
+        btnCreateApps.innerHTML = `Create applications (<span id="selected-schemes-count">0</span>)`;
       }
     });
   }
@@ -1387,9 +1445,8 @@ function renderSchemesView() {
   if (schemesList.length === 0) {
     container.innerHTML = `
       <div class="empty-state">
-        <div class="empty-icon">📋</div>
         <h3>No schemes loaded</h3>
-        <p>Click "Evaluate All Schemes" to evaluate your profile against all 13 supported welfare programs.</p>
+        <p>Use Check eligibility to compare supported schemes with your confirmed profile.</p>
       </div>
     `;
     return;
@@ -1401,7 +1458,7 @@ function renderSchemesView() {
     const catItem = allSchemesCatalog.find(c => c.scheme_id === schemeId) || item;
     
     // Multilingual scheme title
-    let title = catItem.title_en;
+    let title = catItem.title_en || item.scheme_name || schemeId;
     if (state.language === 'hi' && catItem.title_hi) title = catItem.title_hi;
     else if (state.language === 'te' && catItem.title_te) title = catItem.title_te;
 
@@ -1425,37 +1482,28 @@ function renderSchemesView() {
       <div class="scheme-card ${isSelected ? 'selected' : ''}" data-scheme-id="${escapeHtml(schemeId)}">
         <div class="scheme-card-header">
           <div class="scheme-title-wrap">
-            <input 
-              type="checkbox" 
-              class="scheme-select-cb" 
-              id="cb-scheme-${escapeHtml(schemeId)}" 
-              data-scheme-id="${escapeHtml(schemeId)}" 
-              ${isSelected ? 'checked' : ''}
-              ${existingApp ? 'disabled' : ''}
-            >
-            <label for="cb-scheme-${escapeHtml(schemeId)}" class="scheme-title">${escapeHtml(title)}</label>
+            ${isSelectable && !existingApp ? `
+              <input type="checkbox" class="scheme-select-cb" id="cb-scheme-${escapeHtml(schemeId)}"
+                     data-scheme-id="${escapeHtml(schemeId)}" ${isSelected ? 'checked' : ''}>
+              <label for="cb-scheme-${escapeHtml(schemeId)}" class="scheme-title">${escapeHtml(title)}</label>
+            ` : `<h3 class="scheme-title">${escapeHtml(title)}</h3>`}
           </div>
-          <span class="badge ${outcomeBadgeClass}">${escapeHtml(outcome)}</span>
+          ${item.outcome ? `<span class="badge ${outcomeBadgeClass}">${escapeHtml(displayStatus(outcome))}</span>` : ''}
         </div>
         <div class="scheme-card-body">
           <div class="scheme-meta-row">
             <span class="meta-dep">${escapeHtml(catItem.department || 'Government Welfare')}</span>
-            ${existingApp ? `<span class="badge badge-info">Track #${existingApp.application_id.slice(0, 6)} Active</span>` : ''}
           </div>
           <p class="scheme-desc">${escapeHtml(summaryReason)}</p>
-          ${missing ? `<div class="missing-info-row"><strong>Missing Facts:</strong> ${missing}</div>` : ''}
+          ${missing ? `<div class="missing-info-row"><strong>Missing details</strong> ${missing}</div>` : ''}
         </div>
         <div class="scheme-card-footer">
-          <span class="footer-docs-count">📁 ${catItem.required_documents ? catItem.required_documents.length : '—'} Required Documents</span>
-          ${isSelectable && !existingApp ? `
-            <button class="btn btn-secondary btn-sm btn-quick-select" data-scheme-id="${escapeHtml(schemeId)}">
-              ${isSelected ? 'Deselect' : 'Select Scheme'}
-            </button>
-          ` : (existingApp ? `
+          <span class="footer-docs-count">${catItem.required_documents?.length ?? '—'} listed documents</span>
+          ${existingApp ? `
             <button class="btn btn-ghost btn-sm btn-go-app" data-app-id="${escapeHtml(existingApp.application_id)}">
-              View Application ➔
+              View application
             </button>
-          ` : `<span class="not-selectable-hint">Ineligible / Missing Critical Facts</span>`)}
+          ` : ''}
         </div>
       </div>
     `;
@@ -1467,25 +1515,14 @@ function renderSchemesView() {
       const sid = e.target.getAttribute('data-scheme-id');
       if (e.target.checked) state.selectedSchemeIds.add(sid);
       else state.selectedSchemeIds.delete(sid);
+      cb.closest('.scheme-card').classList.toggle('selected', cb.checked);
       updateSelectedSchemesCounter();
-    });
-  });
-
-  container.querySelectorAll('.btn-quick-select').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const sid = btn.getAttribute('data-scheme-id');
-      if (state.selectedSchemeIds.has(sid)) state.selectedSchemeIds.delete(sid);
-      else state.selectedSchemeIds.add(sid);
-      updateSelectedSchemesCounter();
-      renderSchemesView();
     });
   });
 
   container.querySelectorAll('.btn-go-app').forEach(btn => {
     btn.addEventListener('click', () => {
-      const aid = btn.getAttribute('data-app-id');
-      state.activeApplicationId = aid;
-      switchView('applications');
+      void selectApplication(btn.getAttribute('data-app-id'), 'applications');
     });
   });
 
@@ -1497,7 +1534,10 @@ function updateSelectedSchemesCounter() {
   const btnCreate = document.getElementById('btn-create-selected-apps');
   const count = state.selectedSchemeIds.size;
   if (countEl) countEl.textContent = count;
-  if (btnCreate) btnCreate.disabled = count === 0;
+  if (btnCreate) {
+    btnCreate.disabled = count === 0;
+    btnCreate.hidden = count === 0;
+  }
 }
 
 // =========================================================================
@@ -1518,7 +1558,6 @@ function renderApplicationsView() {
     sidebar.innerHTML = `<div class="empty-sidebar">No active applications. Select schemes to begin tracks.</div>`;
     detailContainer.innerHTML = `
       <div class="empty-state">
-        <div class="empty-icon">📑</div>
         <h3>No application tracks created yet</h3>
         <p>Navigate to "Scheme Discovery", evaluate your profile, and select one or more schemes to track applications independently.</p>
         <button class="btn btn-primary" onclick="switchView('schemes')">Go to Scheme Discovery</button>
@@ -1532,17 +1571,16 @@ function renderApplicationsView() {
     const app = state.applications[aid];
     const isCurrent = aid === state.activeApplicationId;
     return `
-      <div class="app-sidebar-item ${isCurrent ? 'active' : ''}" data-app-id="${escapeHtml(aid)}" role="button" tabindex="0">
-        <div class="app-item-title">${escapeHtml(app.scheme_name || app.scheme_id)}</div>
-        <div class="app-item-status badge badge-sm ${getLifecycleBadgeClass(app.status)}">${escapeHtml(app.status)}</div>
-      </div>
+      <button type="button" class="app-sidebar-item ${isCurrent ? 'active' : ''}" data-app-id="${escapeHtml(aid)}" aria-pressed="${isCurrent}">
+        <span class="app-item-title">${escapeHtml(app.scheme_name || app.scheme_id)}</span>
+        <span class="app-item-status badge badge-sm ${getLifecycleBadgeClass(app.status)}">${escapeHtml(displayStatus(app.status))}</span>
+      </button>
     `;
   }).join('');
 
   sidebar.querySelectorAll('.app-sidebar-item').forEach(item => {
     item.addEventListener('click', () => {
-      state.activeApplicationId = item.getAttribute('data-app-id');
-      renderApplicationsView();
+      void selectApplication(item.getAttribute('data-app-id'), 'applications');
     });
   });
 
@@ -1554,11 +1592,10 @@ function renderApplicationsView() {
     <div class="card app-card-detail">
       <div class="card-header">
         <div>
-          <span class="badge badge-info">APPLICATION #${escapeHtml(activeApp.application_id.slice(0, 8))}</span>
-          <h3 class="card-header-title" style="margin-top: 0.5rem;">${escapeHtml(activeApp.scheme_name || activeApp.scheme_id)}</h3>
+          <h3 class="card-header-title">${escapeHtml(activeApp.scheme_name || activeApp.scheme_id)}</h3>
         </div>
         <div class="status-wrap">
-          <span class="badge ${getLifecycleBadgeClass(activeApp.status)}">${escapeHtml(activeApp.status)}</span>
+          <span class="badge ${getLifecycleBadgeClass(activeApp.status)}">${escapeHtml(displayStatus(activeApp.status))}</span>
         </div>
       </div>
       <div class="card-body">
@@ -1582,12 +1619,12 @@ function renderApplicationsView() {
         </div>
 
         <div class="app-actions-panel">
-          <h4>Next Step Workspaces for this Scheme:</h4>
+          <h4>Application tools</h4>
           <div class="app-btn-flow">
-            <button class="btn btn-secondary btn-sm" onclick="goToAppDocuments('${activeApp.application_id}')">📁 Manage Documents</button>
-            <button class="btn btn-secondary btn-sm" onclick="goToAppReadiness('${activeApp.application_id}')">⚖️ Check Readiness</button>
-            <button class="btn btn-primary btn-sm" onclick="goToAppHandoff('${activeApp.application_id}')">🤝 Pre-Submission Handoff</button>
-            <button class="btn btn-danger btn-sm" onclick="goToAppRecovery('${activeApp.application_id}')">🚨 Report Rejection</button>
+            <button class="btn btn-secondary btn-sm" onclick="goToAppDocuments('${activeApp.application_id}')">Manage Documents</button>
+            <button class="btn btn-secondary btn-sm" onclick="goToAppReadiness('${activeApp.application_id}')">Check Readiness</button>
+            <button class="btn btn-primary btn-sm" onclick="goToAppHandoff('${activeApp.application_id}')">Pre-Submission Handoff</button>
+            <button class="btn btn-danger btn-sm" onclick="goToAppRecovery('${activeApp.application_id}')">Report Rejection</button>
           </div>
         </div>
       </div>
@@ -1602,10 +1639,36 @@ function getLifecycleBadgeClass(status) {
   return 'badge-info';
 }
 
-function goToAppDocuments(aid) { state.activeApplicationId = aid; switchView('documents'); }
-function goToAppReadiness(aid) { state.activeApplicationId = aid; switchView('readiness'); }
-function goToAppHandoff(aid) { state.activeApplicationId = aid; switchView('handoff'); }
-function goToAppRecovery(aid) { state.activeApplicationId = aid; switchView('recovery'); }
+let applicationSwitchPending = false;
+
+async function selectApplication(applicationId, view) {
+  const caseId = state.caseId;
+  if (!caseId || !state.applications[applicationId] || applicationSwitchPending) {
+    populateApplicationSelectors();
+    return;
+  }
+
+  applicationSwitchPending = true;
+  try {
+    if (applicationId !== state.activeApplicationId) {
+      const result = await window.api.activateApplication(caseId, applicationId);
+      if (caseId !== state.caseId) return;
+      state.activeApplicationId = result.active_application_id;
+    }
+    populateApplicationSelectors();
+    switchView(view);
+  } catch (err) {
+    if (caseId === state.caseId) populateApplicationSelectors();
+    showToast(err.message, 'error');
+  } finally {
+    applicationSwitchPending = false;
+  }
+}
+
+function goToAppDocuments(aid) { return selectApplication(aid, 'documents'); }
+function goToAppReadiness(aid) { return selectApplication(aid, 'readiness'); }
+function goToAppHandoff(aid) { return selectApplication(aid, 'handoff'); }
+function goToAppRecovery(aid) { return selectApplication(aid, 'recovery'); }
 
 function populateApplicationSelectors() {
   const selectors = [
@@ -1618,7 +1681,6 @@ function populateApplicationSelectors() {
   const appIds = Object.keys(state.applications);
   selectors.forEach(sel => {
     if (!sel) return;
-    const currentVal = sel.value;
     if (appIds.length === 0) {
       sel.innerHTML = `<option value="">No Active Applications</option>`;
       return;
@@ -1626,19 +1688,13 @@ function populateApplicationSelectors() {
 
     sel.innerHTML = appIds.map(aid => {
       const app = state.applications[aid];
-      const isSelected = (currentVal === aid) || (aid === state.activeApplicationId);
+      const isSelected = aid === state.activeApplicationId;
       return `<option value="${escapeHtml(aid)}" ${isSelected ? 'selected' : ''}>
         ${escapeHtml(app.scheme_name || app.scheme_id)} (#${escapeHtml(aid.slice(0, 6))})
       </option>`;
     }).join('');
 
-    sel.addEventListener('change', (e) => {
-      state.activeApplicationId = e.target.value;
-      if (state.activeView === 'documents') renderDocumentsView();
-      else if (state.activeView === 'readiness') renderReadinessView();
-      else if (state.activeView === 'handoff') renderHandoffView();
-      else if (state.activeView === 'recovery') renderRecoveryView();
-    });
+    sel.onchange = event => selectApplication(event.target.value, state.activeView);
   });
 }
 
@@ -1646,136 +1702,143 @@ function populateApplicationSelectors() {
 // 13. DOCUMENTS & REAL OCR PROCESSING
 // =========================================================================
 function bindDocumentActions() {
-  const btnUploadModal = document.getElementById('btn-upload-doc-modal');
-  if (btnUploadModal) btnUploadModal.addEventListener('click', () => {
+  const upload = document.getElementById('btn-upload-doc-modal');
+  upload?.addEventListener('click', async () => {
     if (!state.activeApplicationId) {
-      showToast("Please select an application first.", "warning");
+      showToast('Select an application first.', 'warning');
       return;
     }
-    openModal('modal-upload-doc');
-  });
-
-  const btnSubmitDoc = document.getElementById('btn-submit-upload-doc');
-  if (btnSubmitDoc) {
-    btnSubmitDoc.addEventListener('click', async () => {
-      const fileInput = document.getElementById('upload-doc-file');
-      const typeSelect = document.getElementById('upload-doc-type');
-
-      if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
-        showToast("Please select a file to upload.", "warning");
+    const caseId = state.caseId;
+    const appId = state.activeApplicationId;
+    try {
+      const data = await window.api.getApplicationDocuments(caseId, appId);
+      if (caseId !== state.caseId || appId !== state.activeApplicationId) return;
+      const options = data.checklist.filter(item => item.source_status === 'VERIFIED' && item.document_type !== 'none_mandatory');
+      const types = document.getElementById('upload-doc-type');
+      types.innerHTML = options.map(item => `<option value="${escapeHtml(item.document_type)}">${escapeHtml(item.name)}</option>`).join('');
+      if (!options.length) {
+        showToast('This scheme has no configured document types to upload.', 'info');
         return;
       }
+      openModal('modal-upload-doc');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
 
-      const file = fileInput.files[0];
-      const docType = typeSelect ? typeSelect.value : 'identity_proof';
-
-      try {
-        btnSubmitDoc.disabled = true;
-        btnSubmitDoc.textContent = "Processing OCR...";
-        const res = await window.api.uploadDocument(state.caseId, state.activeApplicationId, file, docType);
-        closeModal('modal-upload-doc');
-        showToast(`Document '${file.name}' uploaded and processed with OCR!`, 'success');
-        fileInput.value = '';
-        await refreshCaseState();
-        renderDocumentsView();
-      } catch (err) {
-        showToast(`Upload failed: ${err.message}`, 'error');
-      } finally {
-        btnSubmitDoc.disabled = false;
-        btnSubmitDoc.textContent = "Upload & Extract";
-      }
-    });
-  }
+  const submit = document.getElementById('btn-submit-upload-doc');
+  submit?.addEventListener('click', async () => {
+    const fileInput = document.getElementById('upload-doc-file');
+    const file = fileInput.files?.[0];
+    if (!file) {
+      showToast('Select a file to upload.', 'warning');
+      return;
+    }
+    const caseId = state.caseId;
+    const appId = state.activeApplicationId;
+    const type = document.getElementById('upload-doc-type').value;
+    submit.disabled = true;
+    let uploaded = false;
+    try {
+      const documentRecord = await window.api.uploadDocument(caseId, appId, file, type);
+      uploaded = true;
+      fileInput.value = '';
+      closeModal('modal-upload-doc');
+      const result = await window.api.processDocument(caseId, appId, documentRecord.document_id);
+      showToast(`Document status: ${result.verification_status}.`, 'info');
+    } catch (err) {
+      showToast(uploaded ? `File uploaded. Retry processing from the document list. ${err.message}` : err.message, 'error');
+    } finally {
+      submit.disabled = false;
+      if (caseId === state.caseId && appId === state.activeApplicationId) await renderDocumentsView();
+    }
+  });
 }
 
 async function renderDocumentsView() {
-  const checklistContainer = document.getElementById('req-docs-checklist');
-  const uploadedContainer = document.getElementById('uploaded-docs-container');
+  const checklist = document.getElementById('req-docs-checklist');
+  const uploaded = document.getElementById('uploaded-docs-container');
   const reqCount = document.getElementById('docs-req-count');
   const upCount = document.getElementById('docs-uploaded-count');
   const alertBanner = document.getElementById('doc-discrepancy-alert');
+  if (!checklist || !uploaded) return;
 
-  if (!state.activeApplicationId) {
-    if (checklistContainer) checklistContainer.innerHTML = `<div class="empty-notice">Please select an application from the dropdown above.</div>`;
-    return;
-  }
+  const caseId = state.caseId;
+  const appId = state.activeApplicationId;
+  checklist.textContent = appId ? 'Loading checklist…' : 'Select an application to see its checklist.';
+  uploaded.textContent = '';
+  reqCount.textContent = '';
+  upCount.textContent = '';
+  alertBanner.style.display = 'none';
+  if (!caseId || !appId) return;
 
   try {
-    const required = docsData.checklist || docsData.required_documents || [];
-    const uploaded = docsData.uploaded_documents || [];
-
-    if (reqCount) reqCount.textContent = `${required.length} Required`;
-    if (upCount) upCount.textContent = `${uploaded.length} Uploaded`;
-
-    // 1. Required Documents Checklist
-    if (checklistContainer) {
-      if (required.length === 0) {
-        checklistContainer.innerHTML = `<div class="empty-notice">No specific document requirements configured.</div>`;
-      } else {
-        checklistContainer.innerHTML = required.map(r => {
-          const docName = r.name || r.name_en || r.document_type || 'Document';
-          const isMandatory = r.required !== undefined ? r.required : (r.is_mandatory !== undefined ? r.is_mandatory : true);
-          const isUploaded = r.status === 'VERIFIED' || r.status === 'UPLOADED' || uploaded.some(u => u.document_type === r.document_type || u.document_type === r.doc_id || u.document_type === docName);
-          return `
-            <div class="req-doc-item ${isUploaded ? 'uploaded' : 'missing'}">
-              <span class="doc-status-icon">${isUploaded ? '✓' : '⚠️'}</span>
-              <div class="doc-info">
-                <strong>${escapeHtml(docName)}</strong>
-                <span class="doc-sub">${isMandatory ? 'Mandatory Certificate' : 'Optional Certificate'}</span>
-              </div>
-              <span class="badge ${isUploaded ? 'badge-success' : 'badge-warning'}">
-                ${isUploaded ? 'UPLOADED' : 'REQUIRED'}
-              </span>
-            </div>
-          `;
-        }).join('');
-      }
-    }
-
-    // 2. Uploaded Documents & OCR Facts
-    let hasDiscrepancy = false;
-    if (uploadedContainer) {
-      if (uploaded.length === 0) {
-        uploadedContainer.innerHTML = `<div class="empty-notice">No documents uploaded for this application yet. Click "Upload Document".</div>`;
-      } else {
-        uploadedContainer.innerHTML = uploaded.map(doc => {
-          const facts = doc.extracted_facts || {};
-          const hasFacts = Object.keys(facts).length > 0;
-          const factsHtml = hasFacts ? `
+    const data = await window.api.getApplicationDocuments(caseId, appId);
+    if (caseId !== state.caseId || appId !== state.activeApplicationId) return;
+    const required = data.checklist;
+    const documents = data.uploaded_documents;
+    reqCount.textContent = `${required.filter(item => item.required).length} required`;
+    upCount.textContent = `${documents.length} uploaded`;
+    checklist.innerHTML = required.map(item => `
+      <div class="req-doc-item ${item.status === 'VERIFIED' ? 'uploaded' : 'missing'}">
+        <strong>${escapeHtml(item.name)}</strong>
+        <span class="badge">${escapeHtml(displayStatus(item.status))}</span>
+      </div>`).join('') || '<p>No document requirements configured.</p>';
+    alertBanner.style.display = documents.some(doc => doc.discrepancies.length) ? 'flex' : 'none';
+    uploaded.innerHTML = documents.map(doc => {
+      const pendingReview = required.some(item => item.document_id === doc.document_id && item.status !== 'VERIFIED');
+      const status = doc.verification_status === 'VERIFIED' && pendingReview ? 'NEEDS REVIEW' : doc.status.replaceAll('_', ' ');
+      const extracted = Object.entries(doc.extracted_data || {});
+      return `
+        <div class="uploaded-doc-item">
+          <div class="doc-top-row">
+            <strong class="doc-name">${escapeHtml(doc.original_filename || doc.document_type)}</strong>
+            <span class="badge">${escapeHtml(displayStatus(status))}</span>
+          </div>
+          ${extracted.length ? `<dl class="ocr-fields">${extracted.map(([field, value]) => `
+            <div><dt>${escapeHtml(displayStatus(field))}</dt><dd>${escapeHtml(value)}</dd></div>
+          `).join('')}</dl>` : ''}
+          ${doc.discrepancies.map(item => `
             <div class="ocr-facts-box">
-              <div class="ocr-facts-title">🔍 Extracted OCR Facts:</div>
-              <pre class="ocr-json">${escapeHtml(JSON.stringify(facts, null, 2))}</pre>
-            </div>
-          ` : `<div class="ocr-facts-box empty">Text processed. No structured facts extracted.</div>`;
-
-          if (doc.verification_status === 'DISCREPANCY') hasDiscrepancy = true;
-
-          return `
-            <div class="uploaded-doc-item">
-              <div class="doc-top-row">
-                <span class="doc-name">📄 ${escapeHtml(doc.filename || doc.document_type)}</span>
-                <span class="badge ${doc.verification_status === 'VERIFIED' ? 'badge-success' : (doc.verification_status === 'DISCREPANCY' ? 'badge-warning' : 'badge-neutral')}">
-                  ${escapeHtml(doc.verification_status || 'PROCESSED')}
-                </span>
-              </div>
-              ${factsHtml}
-            </div>
-          `;
-        }).join('');
-      }
-    }
-
-    if (alertBanner) {
-      alertBanner.style.display = hasDiscrepancy ? 'flex' : 'none';
-    }
-
+              <strong>${escapeHtml(item.field_name.replaceAll('_', ' '))}</strong>
+              <p>Profile ${escapeHtml(String(item.profile_value))} · Document ${escapeHtml(String(item.document_value))}</p>
+              ${Object.entries({ KEEP_PROFILE: 'Keep Profile', USE_DOCUMENT: 'Use Document', ESCALATE: 'Escalate' }).map(([value, label]) => `
+                <button class="btn btn-secondary btn-sm" data-doc="${escapeHtml(doc.document_id)}"
+                        data-discrepancy="${escapeHtml(item.discrepancy_id)}" data-resolution="${value}">${label}</button>`
+              ).join('')}
+            </div>`).join('')}
+          ${!doc.discrepancies.length && status !== 'VERIFIED'
+            ? `<button class="btn btn-secondary btn-sm" data-doc="${escapeHtml(doc.document_id)}">Process Document</button>`
+            : ''}
+        </div>`;
+    }).join('') || '<p>No documents uploaded.</p>';
+    uploaded.querySelectorAll('button[data-doc]').forEach(button => {
+      button.addEventListener('click', async () => {
+        const { doc, discrepancy, resolution } = button.dataset;
+        button.disabled = true;
+        try {
+          if (discrepancy) {
+            await window.api.resolveDiscrepancy(caseId, appId, doc, discrepancy, resolution);
+            await refreshCaseState();
+          } else {
+            await window.api.processDocument(caseId, appId, doc);
+            await renderDocumentsView();
+          }
+        } catch (err) {
+          showToast(err.message, 'error');
+          button.disabled = false;
+        }
+      });
+    });
   } catch (err) {
-    console.error("Error loading documents:", err);
+    if (caseId === state.caseId && appId === state.activeApplicationId) {
+      checklist.textContent = `Could not load documents. ${err.message}`;
+    }
   }
 }
 
 // =========================================================================
-// 14. READINESS EVALUATION
+// 14. READINESS
 // =========================================================================
 function bindReadinessActions() {
   const btnRecheck = document.getElementById('btn-recheck-readiness');
@@ -1809,7 +1872,7 @@ async function renderReadinessView() {
     const overall = res.status || res.overall_status || 'NOT_READY';
 
     if (pill) {
-      pill.textContent = `STATUS: ${overall}`;
+      pill.textContent = displayStatus(overall);
       pill.className = `readiness-status-badge ${overall === 'READY_FOR_HANDOFF' ? 'ready' : (overall === 'PARTIALLY_READY' || overall === 'PREPARATION_REQUIRED' ? 'partial' : 'not-ready')}`;
     }
 
@@ -1833,18 +1896,18 @@ async function renderReadinessView() {
     // Blockers
     if (blockersList) {
       if (blockers.length === 0) {
-        blockersList.innerHTML = `<li class="empty-li">✓ No critical submission blockers found.</li>`;
+        blockersList.innerHTML = `<li class="empty-li">No critical submission blockers found.</li>`;
       } else {
-        blockersList.innerHTML = blockers.map(b => `<li>🛑 <strong>${escapeHtml(String(b))}</strong></li>`).join('');
+        blockersList.innerHTML = blockers.map(b => `<li><strong>${escapeHtml(String(b))}</strong></li>`).join('');
       }
     }
 
     // Warnings
     if (warningsList) {
       if (warnings.length === 0) {
-        warningsList.innerHTML = `<li class="empty-li">✓ No warnings recorded.</li>`;
+        warningsList.innerHTML = `<li class="empty-li">No warnings recorded.</li>`;
       } else {
-        warningsList.innerHTML = warnings.map(w => `<li>⚠️ ${escapeHtml(String(w))}</li>`).join('');
+        warningsList.innerHTML = warnings.map(w => `<li>${escapeHtml(String(w))}</li>`).join('');
       }
     }
 
@@ -1975,31 +2038,23 @@ function bindRecoveryActions() {
       const code = codeInput ? codeInput.value.trim() : '';
       const text = textInput ? textInput.value.trim() : '';
 
-      if (!code && !text) {
-        showToast("Please provide either a rejection code or notice text.", "warning");
-        return;
-      }
-
+      const caseId = state.caseId;
+      const appId = state.activeApplicationId;
+      if (!caseId || !appId) return;
       try {
         btnSubmitRejection.disabled = true;
-        // 1. Claim
-        const claimRes = await window.api.claimRejection(state.caseId, state.activeApplicationId);
-        const eventId = claimRes.event_id;
-
-        // 2. Add Evidence
-        await window.api.addRejectionEvidence(state.caseId, state.activeApplicationId, eventId, 'OFFICIAL_PORTAL_NOTICE', text, code);
-
-        // 3. Decode Root Cause
-        const decodeRes = await window.api.decodeRejection(state.caseId, state.activeApplicationId, eventId);
-
+        const claim = await window.api.claimRejection(caseId, appId);
+        if (code || text) {
+          await window.api.addRejectionEvidence(caseId, appId, claim.event_id, text ? 'PORTAL_TEXT' : 'CODE', text, code);
+          const decoded = await window.api.decodeRejection(caseId, appId, claim.event_id);
+          showToast(decoded.requires_human_verification ? 'The notice needs human review.' : 'Rejection evidence decoded.', 'info');
+        } else {
+          showToast('Rejection reported. Add the official notice or code to continue.', 'info');
+        }
         closeModal('modal-claim-rejection');
-        showToast(`Rejection decoded: ${decodeRes.category}`, 'info');
-
-        if (codeInput) codeInput.value = '';
-        if (textInput) textInput.value = '';
-
+        codeInput.value = '';
+        textInput.value = '';
         await refreshCaseState();
-        renderRecoveryView();
 
       } catch (err) {
         showToast(`Rejection decoding failed: ${err.message}`, 'error');
@@ -2026,11 +2081,14 @@ async function renderRecoveryView() {
   }
 
   try {
-    const res = await window.api.getRecoveryState(state.caseId, state.activeApplicationId);
+    const caseId = state.caseId;
+    const appId = state.activeApplicationId;
+    const res = await window.api.getRecoveryState(caseId, appId);
+    if (caseId !== state.caseId || appId !== state.activeApplicationId) return;
     const recStatus = res.recovery_status || 'NONE';
 
     if (badge) {
-      badge.textContent = recStatus;
+      badge.textContent = recStatus === 'NONE' ? 'No rejection reported' : displayStatus(recStatus);
       badge.className = `recovery-badge ${recStatus === 'RECOVERED' ? 'badge-success' : (recStatus === 'NONE' ? 'badge-neutral' : 'badge-danger')}`;
     }
 
@@ -2040,50 +2098,56 @@ async function renderRecoveryView() {
       if (rootBox) rootBox.style.display = 'none';
       if (actionContainer) actionContainer.style.display = 'none';
     } else {
-      if (heading) heading.textContent = `Rejection Active: ${recStatus}`;
-      if (desc) desc.textContent = res.explanation || "Bounded decoder has identified the root failure cause.";
+      if (heading) heading.textContent = displayStatus(recStatus);
+      const messages = {
+        REJECTION_EVIDENCE_REQUIRED: 'Add the official rejection notice or code to continue.',
+        REJECTION_EVIDENCE_RECEIVED: 'Evidence received. Decode it to continue.',
+        RECOVERY_REQUIRED: 'Review the identified issue and record the next recovery action.',
+        RECOVERY_IN_PROGRESS: 'Follow up on the recovery action and record evidence of corrections.',
+        HUMAN_VERIFICATION_REQUIRED: 'Have an operator review the official notice.',
+        RECOVERY_COMPLETED: 'Recovery was recorded as complete.',
+      };
+      if (desc) desc.textContent = messages[recStatus] || recStatus.replaceAll('_', ' ');
+      if (rootBox) rootBox.style.display = res.rejection_categories.length ? 'block' : 'none';
+      if (catVal) catVal.textContent = res.rejection_categories.map(item => item.replaceAll('_', ' ')).join(', ');
+      if (reasonVal) reasonVal.textContent = res.human_verification_required ? 'Human verification required.' : '';
 
-      if (rootBox && res.decoded_category) {
-        rootBox.style.display = 'block';
-        if (catVal) catVal.textContent = res.decoded_category;
-        if (reasonVal) reasonVal.textContent = res.root_cause_explanation || "Supported decoder pattern match.";
-      }
-
-      // Action Executor
       if (actionContainer && stepsList) {
-        actionContainer.style.display = 'block';
-        const actions = res.prescribed_actions || [];
-        if (actions.length === 0) {
-          stepsList.innerHTML = `<div class="empty-notice">No automatic recovery actions pending.</div>`;
-        } else {
-          stepsList.innerHTML = actions.map(act => `
-            <div class="recovery-step-item">
-              <div class="step-title">🔧 ${escapeHtml(act.title || act.action)}</div>
-              <p class="step-desc">${escapeHtml(act.instructions || act.description || '')}</p>
-              <button class="btn btn-primary btn-sm btn-exec-action" data-action="${escapeHtml(act.action)}" data-event-id="${escapeHtml(res.event_id || '')}">
-                Execute Action: ${escapeHtml(act.action)}
-              </button>
-            </div>
-          `).join('');
-
-          stepsList.querySelectorAll('.btn-exec-action').forEach(btn => {
-            btn.addEventListener('click', async () => {
-              const act = btn.getAttribute('data-action');
-              const evId = btn.getAttribute('data-event-id');
-              try {
-                btn.disabled = true;
-                await window.api.executeRecoveryAction(state.caseId, state.activeApplicationId, evId, act);
-                showToast(`Executed recovery action '${act}'`, 'success');
-                await refreshCaseState();
-                renderRecoveryView();
-              } catch (e) {
-                showToast(`Action failed: ${e.message}`, 'error');
-              } finally {
-                btn.disabled = false;
+        const labels = {
+          DECODE_REJECTION: 'Decode Evidence',
+          REQUEST_RECOVERY_DOCUMENT: 'Request Document',
+          REQUEST_RECOVERY_CLARIFICATION: 'Request Clarification',
+          REASSESS_APPLICATION: 'Request Reassessment',
+          RESOLVE_REJECTION: 'Record Resolution',
+        };
+        const actions = res.next_action === 'DECODE_REJECTION' ? [res.next_action] : res.available_actions;
+        actionContainer.style.display = actions.length ? 'block' : 'none';
+        stepsList.innerHTML = actions.map(action => `
+          <button class="btn btn-primary btn-sm btn-exec-action" data-action="${escapeHtml(action)}">
+            ${escapeHtml(labels[action] || action)}
+          </button>`).join('');
+        stepsList.querySelectorAll('.btn-exec-action').forEach(button => {
+          button.addEventListener('click', async () => {
+            const action = button.dataset.action;
+            let note = null;
+            if (action === 'RESOLVE_REJECTION') {
+              note = window.prompt('What evidence shows the issue was corrected?')?.trim();
+              if (!note) return;
+            }
+            button.disabled = true;
+            try {
+              if (action === 'DECODE_REJECTION') {
+                await window.api.decodeRejection(caseId, appId, res.event_id);
+              } else {
+                await window.api.executeRecoveryAction(caseId, appId, res.event_id, action, note);
               }
-            });
+              await refreshCaseState();
+            } catch (err) {
+              showToast(err.message, 'error');
+              button.disabled = false;
+            }
           });
-        }
+        });
       }
     }
   } catch (err) {
@@ -2140,6 +2204,40 @@ function bindModals() {
       closeModal(mid);
     });
   });
+  document.querySelectorAll('.modal-overlay').forEach(modal => {
+    modal.addEventListener('click', event => {
+      if (event.target === modal) closeModal(modal.id);
+    });
+  });
+  document.addEventListener('keydown', event => {
+    const modal = document.querySelector('.modal-overlay.is-open');
+    if (!modal) return;
+    if (event.key === 'Escape') {
+      closeModal(modal.id);
+    } else if (event.key === 'Tab') {
+      const controls = [...modal.querySelectorAll('button, input, select, textarea, a[href]')]
+        .filter(control => !control.disabled && control.getClientRects().length);
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    }
+  });
+
+  document.getElementById('btn-copy-case-key')?.addEventListener('click', async () => {
+    const key = document.getElementById('case-key-value');
+    try {
+      await navigator.clipboard.writeText(key.value);
+      showToast('Case access key copied.', 'success');
+    } catch {
+      key.select();
+    }
+  });
 
   const submitNewCaseBtn = document.getElementById('btn-submit-new-case');
   if (submitNewCaseBtn) {
@@ -2159,23 +2257,36 @@ function bindModals() {
         showToast("Please enter a valid Case ID", "warning");
         return;
       }
-      await loadCase(cid);
+      try {
+        await loadCase(cid, document.getElementById('open-case-key').value.trim());
+      } catch {
+        // loadCase displays the server error.
+      }
     });
   }
 }
 
+const modalOpeners = new Map();
+
 function openModal(id) {
   const modal = document.getElementById(id);
   if (modal) {
+    modalOpeners.set(id, document.activeElement);
+    modal.classList.add('is-open');
     modal.style.display = 'flex';
-    const firstInput = modal.querySelector('input, select, textarea');
-    if (firstInput) setTimeout(() => firstInput.focus(), 50);
+    (modal.querySelector('input, select, textarea') || modal.querySelector('button'))?.focus();
   }
 }
 
 function closeModal(id) {
+  if (id === 'modal-case-key') document.getElementById('case-key-value').value = '';
   const modal = document.getElementById(id);
-  if (modal) modal.style.display = 'none';
+  if (modal) {
+    modal.classList.remove('is-open');
+    modal.style.display = 'none';
+    modalOpeners.get(id)?.focus();
+    modalOpeners.delete(id);
+  }
 }
 
 function showToast(message, type = 'info') {
@@ -2184,16 +2295,28 @@ function showToast(message, type = 'info') {
 
   const toast = document.createElement('div');
   toast.className = `toast toast-${type}`;
-  toast.innerHTML = `
-    <span class="toast-icon">${type === 'success' ? '✓' : (type === 'error' ? '✕' : (type === 'warning' ? '⚠️' : 'ℹ️'))}</span>
-    <span class="toast-msg">${escapeHtml(message)}</span>
-  `;
+  toast.textContent = message;
 
   container.appendChild(toast);
   setTimeout(() => {
     toast.classList.add('fade-out');
     setTimeout(() => toast.remove(), 400);
   }, 4000);
+}
+
+function displayStatus(value) {
+  const labels = {
+    INTAKE: 'Intake',
+    MISSING_INFO_COLLECTION: 'Collecting details',
+    WAITING_FOR_USER_INPUT: 'Awaiting a reply',
+    WAITING_FOR_PROFILE_CONFIRMATION: 'Review required',
+    FULLY_ELIGIBLE: 'Eligible',
+    ACTIONABLE_PREPARATION_REQUIRED: 'Preparation needed',
+    'INCOMPLETE / UNKNOWN': 'More details needed',
+    READY_FOR_HANDOFF: 'Ready for handoff',
+  };
+  const text = String(value || '').replaceAll('_', ' ').toLowerCase();
+  return labels[value] || text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function escapeHtml(str) {

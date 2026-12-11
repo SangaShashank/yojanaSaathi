@@ -148,7 +148,11 @@ def test_manual_profile_field_edit_flow():
     assert edit_stage_res.json()["status"] == "CONFIRMATION_REQUIRED"
 
     # 5. Authoritatively confirm the staged change
-    confirm_res = client.post(f"/api/cases/{case_id}/profile/confirm", json={})
+    current = client.get(f"/api/cases/{case_id}/profile").json()
+    confirm_res = client.post(
+        f"/api/cases/{case_id}/profile/confirm",
+        json={"confirmation_id": current["pending_confirmation"]["confirmation_id"], "expected_version": current["version"]},
+    )
     assert confirm_res.status_code == 200
     assert confirm_res.json()["confirmed_profile"]["occupation"] == "farmer"
 
@@ -234,7 +238,11 @@ def test_continuous_interview_quick_reply_extraction():
     assert any(c["field"] == "gender" and c["proposed"] == "male" for c in data["changes"])
 
     # 2. User confirms
-    conf_res = client.post(f"/api/cases/{case_id}/profile/confirm", json={})
+    current = client.get(f"/api/cases/{case_id}/profile").json()
+    conf_res = client.post(
+        f"/api/cases/{case_id}/profile/confirm",
+        json={"confirmation_id": current["pending_confirmation"]["confirmation_id"], "expected_version": current["version"]},
+    )
     assert conf_res.status_code == 200
     assert conf_res.json()["confirmed_profile"]["gender"] == "male"
 

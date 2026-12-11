@@ -21,16 +21,13 @@ class ConfirmationRepository:
         proposed_changes: List[Dict[str, Any]],
         raw_patch: Optional[Dict[str, Any]] = None,
         confirmation_type: str = "PROFILE_PATCH",
+        *, commit: bool = True,
     ) -> HumanConfirmation:
         existing = db.query(HumanConfirmation).filter(HumanConfirmation.id == confirmation_id).first()
         if existing:
-            existing.proposed_changes = proposed_changes
-            existing.raw_patch = raw_patch or {}
-            existing.status = "PENDING"
-            db.commit()
-            db.refresh(existing)
             return existing
 
+        ConfirmationRepository.supersede_pending(db, case_id)
         confirmation = HumanConfirmation(
             id=confirmation_id,
             case_id=case_id,
@@ -40,9 +37,16 @@ class ConfirmationRepository:
             raw_patch=raw_patch or {},
         )
         db.add(confirmation)
-        db.commit()
-        db.refresh(confirmation)
+        if commit:
+            db.commit()
+            db.refresh(confirmation)
         return confirmation
+
+    @staticmethod
+    def supersede_pending(db: Session, case_id: str) -> None:
+        db.query(HumanConfirmation).filter_by(case_id=case_id, status="PENDING").update({
+            "status": "SUPERSEDED", "resolved_at": datetime.now(timezone.utc),
+        })
 
     @staticmethod
     def get_confirmation(db: Session, confirmation_id: str) -> Optional[HumanConfirmation]:
@@ -62,7 +66,7 @@ class ConfirmationRepository:
 
     @staticmethod
     def resolve_confirmation(
-        db: Session, confirmation_id: str, status: str
+        db: Session, confirmation_id: str, status: str, *, commit: bool = True
     ) -> Optional[HumanConfirmation]:
         confirmation = db.query(HumanConfirmation).filter(HumanConfirmation.id == confirmation_id).first()
         if not confirmation:
@@ -70,6 +74,7 @@ class ConfirmationRepository:
 
         confirmation.status = status
         confirmation.resolved_at = datetime.now(timezone.utc)
-        db.commit()
-        db.refresh(confirmation)
+        if commit:
+            db.commit()
+            db.refresh(confirmation)
         return confirmation

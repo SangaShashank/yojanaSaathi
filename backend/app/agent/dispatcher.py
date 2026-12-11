@@ -91,6 +91,8 @@ class ActionDispatcher:
         """
         Executes Phase 1 Deterministic Eligibility Engine as an authoritative tool.
         """
+        if self.db:
+            return self._handle_evaluate_schemes(action, state)
         profile_obj = CitizenProfile.model_validate(state.profile)
 
         # Load schemes to evaluate (filter to candidates if specified)
@@ -199,9 +201,9 @@ class ActionDispatcher:
 
     def _handle_evaluate_schemes(self, action: AgentAction, state: AgentState) -> Dict[str, Any]:
         from backend.app.services.multi_scheme_coordinator import MultiSchemeCoordinator
-        items = MultiSchemeCoordinator.evaluate_all_candidate_schemes(state)
+        items = MultiSchemeCoordinator.evaluate_all_candidate_schemes(state, db=self.db, commit=False)
         return {
-            "action_executed": ActionType.EVALUATE_SCHEMES.value,
+            "action_executed": action.action.value,
             "total_evaluated": len(items),
             "fully_eligible": [i.scheme_id for i in items if i.outcome == "FULLY_ELIGIBLE"],
             "actionable": [i.scheme_id for i in items if i.outcome == "ACTIONABLE_PREPARATION_REQUIRED"],
@@ -237,7 +239,7 @@ class ActionDispatcher:
 
     def _handle_reevaluate_schemes(self, action: AgentAction, state: AgentState) -> Dict[str, Any]:
         from backend.app.services.multi_scheme_coordinator import MultiSchemeCoordinator
-        items = MultiSchemeCoordinator.evaluate_all_candidate_schemes(state)
+        items = MultiSchemeCoordinator.evaluate_all_candidate_schemes(state, db=self.db, commit=False)
         return {
             "action_executed": ActionType.REEVALUATE_SCHEMES.value,
             "total_evaluated": len(items),

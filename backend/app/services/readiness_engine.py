@@ -43,7 +43,7 @@ class ReadinessEngine:
         Pure deterministic computation of application readiness.
         """
         discrepancies = discrepancies or []
-        open_discrepancies = [d for d in discrepancies if d.status == "OPEN"]
+        open_discrepancies = [d for d in discrepancies if d.status in {"OPEN", "ESCALATED"}]
 
         mandatory_reqs = [r for r in checklist if r.required and r.status != DocumentRequirementStatus.NOT_REQUIRED.value]
         total_mandatory = len(mandatory_reqs)

@@ -9,6 +9,16 @@ class RejectionEvidenceRequest(BaseModel):
 class RejectionDecodeResult(BaseModel):
     evidence_id: str; status: str; categories: List[str]=Field(default_factory=list); matched_codes: List[str]=Field(default_factory=list); matched_signals: List[str]=Field(default_factory=list); requires_human_verification: bool=False
 class RecoveryStateResponse(BaseModel):
-    application_id: str; status: str; recovery_status: str; rejection_categories: List[str]=Field(default_factory=list); next_action: Optional[str]=None; human_verification_required: bool=False
+    application_id: str
+    status: str
+    recovery_status: str
+    event_id: Optional[str] = None
+    rejection_categories: List[str] = Field(default_factory=list)
+    next_action: Optional[str] = None
+    available_actions: List[str] = Field(default_factory=list)
+    human_verification_required: bool = False
+
+
 class RecoveryActionRequest(BaseModel):
-    action: str; evidence_note: Optional[str]=None
+    action: str
+    evidence_note: Optional[str] = None

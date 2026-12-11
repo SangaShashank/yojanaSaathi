@@ -33,9 +33,15 @@ def test_02_to_06_supported_categories_are_bounded(recovery_case,text,category):
  assert result.status=="SUPPORTED" and result.categories==[category]
 
 def test_07_multiple_and_unsupported_are_not_guessed(recovery_case):
- db,case,a,_=recovery_case; s=RejectionRecoveryService(); s.claim(db,case,a.id); event=db.query(__import__('backend.app.db.models.rejection',fromlist=['RejectionEvent']).RejectionEvent).filter_by(application_id=a.id).first()
- s.evidence(db,case,a.id,event.id,RejectionEvidenceRequest(source_type="SMS",raw_text="NPCI mapping issue and account inactive")); assert len(s.decode(db,case,a.id,event.id).categories)==2
- s.claim(db,case,a.id); second=db.query(__import__('backend.app.db.models.rejection',fromlist=['RejectionEvent']).RejectionEvent).order_by(__import__('backend.app.db.models.rejection',fromlist=['RejectionEvent']).RejectionEvent.received_at.desc()).first(); s.evidence(db,case,a.id,second.id,RejectionEvidenceRequest(source_type="CODE",rejection_code="X7A9")); result=s.decode(db,case,a.id,second.id); assert result.status=="UNSUPPORTED" and not result.categories and result.requires_human_verification
+ db, case, a, b = recovery_case
+ service = RejectionRecoveryService()
+ event_id = service.claim(db, case, a.id).event_id
+ service.evidence(db, case, a.id, event_id, RejectionEvidenceRequest(source_type="SMS", raw_text="NPCI mapping issue and account inactive"))
+ assert len(service.decode(db, case, a.id, event_id).categories) == 2
+ second = service.claim(db, case, b.id).event_id
+ service.evidence(db, case, b.id, second, RejectionEvidenceRequest(source_type="CODE", rejection_code="X7A9"))
+ result = service.decode(db, case, b.id, second)
+ assert result.status == "UNSUPPORTED" and not result.categories and result.requires_human_verification
 
 def test_08_application_isolation_and_ownership(recovery_case):
  db,case,a,b=recovery_case; s=RejectionRecoveryService(); s.claim(db,case,a.id)

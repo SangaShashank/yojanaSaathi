@@ -33,7 +33,7 @@ class ProfileCoordinator:
         self.extractor = extractor or ProfileExtractor()
 
     def process_user_message(
-        self, state: AgentState, message: str
+        self, state: AgentState, message: str, *, allow_inline_decisions: bool = True
     ) -> Dict[str, Any]:
         """
         Processes an incoming user message:
@@ -65,9 +65,16 @@ class ProfileCoordinator:
                 "नहीं", "ना", "रद्द करें", "गलत है",
                 "కాదు", "రద్దు చేయండి", "తప్పు", "వద్దు",
             ]
-            if lower_msg in confirm_keywords:
-                return self.confirm_pending_profile(state)
-            elif lower_msg in reject_keywords:
+            if lower_msg in confirm_keywords or lower_msg in reject_keywords:
+                if not allow_inline_decisions:
+                    return {
+                        "status": "CONFIRMATION_REQUIRED",
+                        "message": "Review the proposed facts and use Confirm or Reject.",
+                        "confirmation_required": True,
+                        "changes": state.pending_confirmation["changes"],
+                    }
+                if lower_msg in confirm_keywords:
+                    return self.confirm_pending_profile(state)
                 return self.reject_pending_profile(state)
 
         # 2. Extract structured profile facts using extractor

@@ -8,7 +8,7 @@ and database-backed state synchronization.
 from contextlib import asynccontextmanager
 import logging
 from typing import Any, Dict, List, Optional
-from fastapi import Depends, FastAPI, HTTPException, status, File, UploadFile, Form
+from fastapi import APIRouter, Depends, FastAPI, Request, Response, HTTPException, status, File, UploadFile, Form
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -16,12 +16,18 @@ from sqlalchemy.orm import Session
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 
+from backend.app.case_access import (
+    CaseRole, check_case_key, key_digest, new_case_key, require_application,
+    require_case_access, require_document, set_case_cookie,
+)
+from backend.app.agent.actions import ActionType
 from backend.app.agent.controller import AgentController
+from backend.app.agent.dispatcher import ActionDispatcher
+from backend.app.agent.state import AgentState
 from backend.app.agent.provider import DeterministicActionProvider
 from backend.app.agent.policies import STANDARD_QUESTIONS
 from backend.app.db.repositories.application_repository import ApplicationRepository
 from backend.app.db.repositories.case_repository import CaseRepository
-from backend.app.db.repositories.confirmation_repository import ConfirmationRepository
 from backend.app.db.repositories.evaluation_repository import SchemeEvaluationRepository
 from backend.app.db.repositories.event_repository import EventRepository
 from backend.app.db.repositories.profile_repository import (
@@ -31,6 +37,8 @@ from backend.app.db.repositories.profile_repository import (
 from backend.app.db.services.profile_persistence import (
     confirm_and_persist_profile,
     reject_and_persist_profile,
+    profile_version,
+    stage_profile_proposal,
 )
 from backend.app.db.services.state_persistence import load_case, persist_agent_state
 from backend.app.db.session import check_db_connection, engine, get_db
@@ -45,6 +53,7 @@ from backend.app.schemas.multi_scheme import (
     UpdateApplicationStatusRequest,
 )
 from backend.app.services.multi_scheme_coordinator import MultiSchemeCoordinator
+from backend.app.services.eligibility_engine import missing_condition_field
 from backend.app.services.scheme_loader import load_all_schemes
 from backend.app.schemas.handoff import HandoffPackageResponse, PreSubmissionVerification
 from backend.app.services.handoff_service import HandoffService, PreSubmissionBlockedError
@@ -82,6 +91,11 @@ app = FastAPI(
     description="Welfare Intelligence & Scheme Eligibility Orchestration Engine",
     version="1.0.0",
     lifespan=lifespan,
+)
+
+case_router = APIRouter(prefix="/api/cases/{case_id}", dependencies=[Depends(require_case_access)])
+application_router = APIRouter(
+    prefix="/applications/{application_id}", dependencies=[Depends(require_application)],
 )
 
 profile_coordinator = ProfileCoordinator()
@@ -139,11 +153,11 @@ def health_check():
 class CreateCaseRequest(BaseModel):
     goal: Optional[str] = "Identify applicable welfare schemes and orchestrate readiness"
     candidate_schemes: Optional[List[str]] = Field(default_factory=list)
-    user_id: Optional[str] = None
 
 
 class CaseResponse(BaseModel):
     case_id: str
+    access_role: CaseRole = "owner"
     status: str
     goal: str
     stage: str
@@ -153,6 +167,15 @@ class CaseResponse(BaseModel):
     eligible_schemes: List[str]
     eliminated_schemes: List[str]
     has_pending_confirmation: bool
+    active_application_id: Optional[str] = None
+
+
+class CreatedCaseResponse(CaseResponse):
+    access_key: str
+
+
+class CaseSessionRequest(BaseModel):
+    access_key: str = Field(min_length=1, max_length=128)
 
 
 class UserMessageRequest(BaseModel):
@@ -164,6 +187,8 @@ class MessageResponse(BaseModel):
     status: str
     message: str
     confirmation_required: bool
+    confirmation_id: Optional[str] = None
+    profile_version: int = 0
     changes: List[Dict[str, Any]] = Field(default_factory=list)
     ambiguous_fields: List[str] = Field(default_factory=list)
     stage: str
@@ -178,24 +203,30 @@ class ProfileResponse(BaseModel):
 
 
 class ConfirmProfileRequest(BaseModel):
-    expected_version: Optional[int] = None
+    confirmation_id: str
+    expected_version: int = Field(ge=0)
 
 
 # =========================================================================
 # CASE MANAGEMENT ENDPOINTS
 # =========================================================================
 
-@app.post("/api/cases", response_model=CaseResponse, status_code=status.HTTP_201_CREATED, tags=["Cases"])
-def create_case_endpoint(payload: CreateCaseRequest, db: Session = Depends(get_db)):
+@app.post("/api/cases", response_model=CreatedCaseResponse, status_code=status.HTTP_201_CREATED, tags=["Cases"])
+def create_case_endpoint(
+    payload: CreateCaseRequest, request: Request, response: Response, db: Session = Depends(get_db),
+):
     """Creates a new assistance case and persists it to PostgreSQL."""
     candidate_schemes = payload.candidate_schemes or []
+    key = new_case_key()
     case = CaseRepository.create_case(
         db=db,
-        user_id=payload.user_id,
+        owner_access_digest=key_digest(key),
         goal=payload.goal,
         candidate_schemes=candidate_schemes,
     )
-    return CaseResponse(
+    set_case_cookie(request, response, case.id, key)
+    return CreatedCaseResponse(
+        access_key=key,
         case_id=case.id,
         status=case.status,
         goal=case.goal,
@@ -209,8 +240,46 @@ def create_case_endpoint(payload: CreateCaseRequest, db: Session = Depends(get_d
     )
 
 
-@app.get("/api/cases/{case_id}", response_model=CaseResponse, tags=["Cases"])
-def get_case_endpoint(case_id: str, db: Session = Depends(get_db)):
+@app.post("/api/cases/{case_id}/access/session", tags=["Cases"])
+def open_case_session(
+    case_id: str, payload: CaseSessionRequest, request: Request, response: Response,
+    db: Session = Depends(get_db),
+):
+    role = check_case_key(db, case_id, payload.access_key)
+    set_case_cookie(request, response, case_id, payload.access_key)
+    return {"role": role}
+
+
+@case_router.post("/access/operator", tags=["Cases"])
+def rotate_operator_access(
+    case_id: str, response: Response, role: CaseRole = Depends(require_case_access),
+    db: Session = Depends(get_db),
+):
+    if role != "owner":
+        raise HTTPException(status_code=403, detail="Only the case owner can grant operator access.")
+    case = CaseRepository.get_case(db, case_id)
+    key = new_case_key()
+    case.operator_access_digest = key_digest(key)
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return {"access_key": key}
+
+
+@case_router.delete("/access/operator", status_code=204, tags=["Cases"])
+def revoke_operator_access(
+    case_id: str, role: CaseRole = Depends(require_case_access), db: Session = Depends(get_db),
+):
+    if role != "owner":
+        raise HTTPException(status_code=403, detail="Only the case owner can revoke operator access.")
+    case = CaseRepository.get_case(db, case_id)
+    case.operator_access_digest = None
+    db.commit()
+
+
+@case_router.get("", response_model=CaseResponse, tags=["Cases"])
+def get_case_endpoint(
+    case_id: str, role: CaseRole = Depends(require_case_access), db: Session = Depends(get_db),
+):
     """Retrieves full case status and current eligibility state from PostgreSQL."""
     state = load_case(db, case_id)
     if not state:
@@ -218,6 +287,7 @@ def get_case_endpoint(case_id: str, db: Session = Depends(get_db)):
 
     case_db = CaseRepository.get_case(db, case_id)
     return CaseResponse(
+        access_role=role,
         case_id=state.case_id,
         status=case_db.status if case_db else "ACTIVE",
         goal=state.goal,
@@ -228,10 +298,11 @@ def get_case_endpoint(case_id: str, db: Session = Depends(get_db)):
         eligible_schemes=state.eligible_schemes,
         eliminated_schemes=state.eliminated_schemes,
         has_pending_confirmation=bool(state.pending_confirmation),
+        active_application_id=state.active_application_id,
     )
 
 
-@app.post("/api/cases/{case_id}/messages", response_model=MessageResponse, tags=["Cases"])
+@case_router.post("/messages", response_model=MessageResponse, tags=["Cases"])
 def process_message_endpoint(
     case_id: str, payload: UserMessageRequest, db: Session = Depends(get_db)
 ):
@@ -245,25 +316,19 @@ def process_message_endpoint(
     if not state:
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found.")
 
-    coord_result = profile_coordinator.process_user_message(state, payload.message)
+    coord_result = profile_coordinator.process_user_message(state, payload.message, allow_inline_decisions=False)
 
-    # If changes were proposed, stage confirmation in DB
-    if state.pending_confirmation:
-        ConfirmationRepository.create_confirmation(
-            db=db,
-            confirmation_id=state.pending_confirmation["confirmation_id"],
-            case_id=case_id,
-            proposed_changes=state.pending_confirmation.get("changes", []),
-            raw_patch=state.pending_confirmation.get("raw_patch", {}),
-        )
-
-    persist_agent_state(db, state)
+    stage_profile_proposal(db, state)
+    version = profile_version(db, case_id)
+    persist_agent_state(db, state, persist_profile=False)
 
     return MessageResponse(
         case_id=case_id,
         status=coord_result.get("status", "SUCCESS"),
         message=coord_result.get("message", "Message processed."),
         confirmation_required=coord_result.get("confirmation_required", False),
+        confirmation_id=(state.pending_confirmation or {}).get("confirmation_id"),
+        profile_version=version,
         changes=coord_result.get("changes", []),
         ambiguous_fields=coord_result.get("ambiguous_fields", []),
         stage=state.stage,
@@ -271,21 +336,30 @@ def process_message_endpoint(
 
 
 QUICK_REPLIES_MAP = {
+    "guardian_relationship": [
+        {"label": "Parent", "text": "I am the parent of the girl"},
+        {"label": "Legal guardian", "text": "I am the legal guardian of the girl"},
+        {"label": "Neither", "text": "I am neither the parent nor the legal guardian of the girl"},
+    ],
+    "twins_or_triplets_in_second_birth": [
+        {"label": "Yes", "text": "Twins or triplets were born in the second birth"},
+        {"label": "No", "text": "No twins or triplets were born in the second birth"},
+    ],
     "land_ownership": [
-        {"label": "🌱 Yes, I own land", "text": "Yes, I own cultivable agricultural land"},
-        {"label": "❌ No, tenant / landless", "text": "No, I am a tenant farmer or landless"},
+        {"label": "Yes, I own land", "text": "Yes, I own cultivable agricultural land"},
+        {"label": "No, tenant / landless", "text": "No, I am a tenant farmer or landless"},
     ],
     "cultivates_land": [
-        {"label": "🌾 Yes, I cultivate", "text": "Yes, I actively cultivate the land myself"},
-        {"label": "❌ No, I don't cultivate", "text": "No, I do not cultivate"},
+        {"label": "Yes, I cultivate", "text": "Yes, I actively cultivate the land myself"},
+        {"label": "No, I don't cultivate", "text": "No, I do not cultivate"},
     ],
     "residence_type": [
-        {"label": "🏡 Rural village", "text": "I reside in a rural area"},
-        {"label": "🏙️ Urban city", "text": "I reside in an urban area"},
+        {"label": "Rural village", "text": "I reside in a rural area"},
+        {"label": "Urban city", "text": "I reside in an urban area"},
     ],
     "is_bpl": [
-        {"label": "📄 Yes, BPL card holder", "text": "Yes, my family has a BPL ration card"},
-        {"label": "❌ No BPL card", "text": "No, we do not have a BPL card"},
+        {"label": "Yes, BPL card holder", "text": "Yes, my family has a BPL ration card"},
+        {"label": "No BPL card", "text": "No, we do not have a BPL card"},
     ],
     "category": [
         {"label": "General", "text": "My category is General"},
@@ -298,22 +372,22 @@ QUICK_REPLIES_MAP = {
         {"label": "Female", "text": "I am female"},
     ],
     "farmer_id_status": [
-        {"label": "✓ Yes, registered Farmer ID", "text": "Yes, I have an active registered Farmer ID"},
-        {"label": "❌ No Farmer ID", "text": "No, I do not have a Farmer ID"},
+        {"label": "Yes, registered Farmer ID", "text": "Yes, I have an active registered Farmer ID"},
+        {"label": "No Farmer ID", "text": "No, I do not have a Farmer ID"},
     ],
     "co_borrower_legal_heir": [
-        {"label": "✓ Yes, co-borrower available", "text": "Yes, I have a co-borrower or legal heir"},
-        {"label": "❌ No co-borrower", "text": "No, I do not have a co-borrower"},
+        {"label": "Yes, co-borrower available", "text": "Yes, I have a co-borrower or legal heir"},
+        {"label": "No co-borrower", "text": "No, I do not have a co-borrower"},
     ],
     "marriage_status": [
-        {"label": "💍 Married", "text": "I am married"},
+        {"label": "Married", "text": "I am married"},
         {"label": "Single / Unmarried", "text": "I am single"},
         {"label": "Widowed", "text": "I am a widow"},
     ],
 }
 
 
-@app.get("/api/cases/{case_id}/agent/next-question", tags=["Cases"])
+@case_router.get("/agent/next-question", tags=["Cases"])
 def get_next_agent_question_endpoint(case_id: str, db: Session = Depends(get_db)):
     """
     Computes the next high-value question the agent needs to ask the user,
@@ -324,9 +398,15 @@ def get_next_agent_question_endpoint(case_id: str, db: Session = Depends(get_db)
     if not state:
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found.")
 
+    return _question_payload(state)
+
+
+def _question_payload(
+    state: AgentState, *, field: Optional[str] = None, question: Optional[str] = None,
+) -> Dict[str, Any]:
     state.recompute_missing_information()
 
-    from backend.app.agent.policies import score_missing_field, STANDARD_QUESTIONS, FIELD_PRIORITY
+    from backend.app.agent.policies import score_missing_field
     all_catalog = {s.scheme_id: s for s in load_all_schemes()}
     profile_obj = CitizenProfile.model_validate(state.profile)
 
@@ -342,23 +422,21 @@ def get_next_agent_question_endpoint(case_id: str, db: Session = Depends(get_db)
     scheme_field_map = {}
     for scheme in target_schemes:
         for cond in scheme.eligibility.conditions:
-            val, is_known = profile_obj.get_field_value(cond.field)
-            if not is_known:
-                scheme_specific_missing.add(cond.field)
-                if cond.field not in scheme_field_map:
-                    scheme_field_map[cond.field] = []
-                if scheme.title_en not in scheme_field_map[cond.field]:
-                    scheme_field_map[cond.field].append(scheme.title_en)
+            missing_field = missing_condition_field(cond, profile_obj)
+            if missing_field:
+                scheme_specific_missing.add(missing_field)
+                titles = scheme_field_map.setdefault(missing_field, [])
+                if scheme.title_en not in titles:
+                    titles.append(scheme.title_en)
 
     # If active schemes have missing fields, prioritize them!
     if scheme_specific_missing:
         candidate_fields = list(scheme_specific_missing)
     else:
         # Otherwise fall back to overall missing information
-        state.recompute_missing_information()
         candidate_fields = list(state.missing_information)
 
-    if not candidate_fields:
+    if not candidate_fields and field is None:
         return {
             "has_question": False,
             "message": "All required profile facts are confirmed! Your profile is ready for scheme evaluation.",
@@ -369,9 +447,9 @@ def get_next_agent_question_endpoint(case_id: str, db: Session = Depends(get_db)
 
     # Sort candidates by policy priority score
     scored = sorted(candidate_fields, key=lambda f: score_missing_field(f, state), reverse=True)
-    target_field = scored[0]
+    target_field = field or scored[0]
 
-    question = STANDARD_QUESTIONS.get(target_field, f"Could you please share your {target_field.replace('_', ' ')}?")
+    question = question or STANDARD_QUESTIONS.get(target_field, f"Could you please share your {target_field.replace('_', ' ')}?")
     quick_replies = QUICK_REPLIES_MAP.get(target_field, [])
 
     # Pre-selection vs Post-selection scheme context badge
@@ -408,7 +486,7 @@ def get_next_agent_question_endpoint(case_id: str, db: Session = Depends(get_db)
 # PROFILE & CONFIRMATION ENDPOINTS
 # =========================================================================
 
-@app.get("/api/cases/{case_id}/profile", response_model=ProfileResponse, tags=["Profile"])
+@case_router.get("/profile", response_model=ProfileResponse, tags=["Profile"])
 def get_profile_endpoint(case_id: str, db: Session = Depends(get_db)):
     """Retrieves confirmed profile facts and any pending confirmation request."""
     state = load_case(db, case_id)
@@ -420,12 +498,59 @@ def get_profile_endpoint(case_id: str, db: Session = Depends(get_db)):
         case_id=case_id,
         confirmed_profile=state.profile,
         fingerprint=profile_db.profile_fingerprint if profile_db else None,
-        version=profile_db.version if profile_db else None,
+        version=profile_db.version if profile_db else 0,
         pending_confirmation=state.pending_confirmation,
     )
 
 
-@app.post("/api/cases/{case_id}/profile/confirm", tags=["Profile"])
+# A profile review can advance intake or eligibility. Documents and lifecycle
+# transitions still require their dedicated actions.
+PROFILE_REVIEW_ACTIONS = {
+    ActionType.ASK_QUESTION, ActionType.RUN_ELIGIBILITY, ActionType.EVALUATE_SCHEMES,
+    ActionType.REEVALUATE_SCHEMES, ActionType.FINISH, ActionType.NO_SUPPORTED_MATCH,
+    ActionType.ESCALATE_HUMAN,
+}
+
+
+def _confirm_profile_and_advance(db: Session, state: AgentState, version: int) -> Dict[str, Any]:
+    profile, invalidated = confirm_and_persist_profile(db, state, version, commit=False)
+    db.flush()
+    agent_state = state.model_copy(deep=True)
+    next_question = None
+    agent_message = None
+    agent_action = None
+    try:
+        with db.begin_nested():
+            controller = AgentController(provider=agent_controller.provider, dispatcher=ActionDispatcher(db))
+            activity, result = controller.step(agent_state, allowed_actions=PROFILE_REVIEW_ACTIONS)
+            if activity.selected_action == ActionType.ASK_QUESTION.value:
+                next_question = _question_payload(
+                    agent_state, field=activity.selected_field, question=result.get("question"),
+                )
+            elif activity.selected_action in {
+                ActionType.RUN_ELIGIBILITY.value, ActionType.EVALUATE_SCHEMES.value, ActionType.REEVALUATE_SCHEMES.value,
+            }:
+                agent_message = "Eligibility results are ready in Scheme Discovery."
+            else:
+                agent_message = result.get("message")
+            agent_action = activity.selected_action
+            persist_agent_state(db, agent_state, activity, persist_profile=False, commit=False)
+    except Exception:
+        logger.exception("Could not advance agent after confirming case %s", state.case_id)
+        agent_state = state
+        next_question = None
+        agent_action = None
+        agent_message = "Your profile is confirmed. Try Scheme Discovery or continue in chat."
+    db.commit()
+    return {
+        "status": "CONFIRMED", "confirmed_profile": profile, "confirmation_required": False,
+        "missing_information": agent_state.missing_information, "stage": agent_state.stage,
+        "eligibility_invalidated": invalidated, "agent_action": agent_action,
+        "agent_message": agent_message, "agent_question": next_question,
+    }
+
+
+@case_router.post("/profile/confirm", tags=["Profile"])
 def confirm_profile_endpoint(
     case_id: str, payload: ConfirmProfileRequest, db: Session = Depends(get_db)
 ):
@@ -437,37 +562,18 @@ def confirm_profile_endpoint(
     if not state:
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found.")
 
-    if not state.pending_confirmation:
-        raise HTTPException(status_code=400, detail="No pending profile changes to confirm.")
-
+    if (state.pending_confirmation or {}).get("confirmation_id") != payload.confirmation_id:
+        raise HTTPException(status_code=409, detail="This proposal is no longer pending. Refresh and review the current proposal.")
     try:
-        updated_profile, invalidated = confirm_and_persist_profile(
-            db=db, state=state, expected_version=payload.expected_version
-        )
-    except ProfileConcurrencyError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-
-    agent_message = None
-    try:
-        decision = agent_controller.run_step(state)
-        persist_agent_state(db, state)
-        if decision and getattr(decision, "explanation", None):
-            agent_message = decision.explanation
-    except Exception as e:
-        logger.debug(f"Agent step execution note: {e}")
-
-    return {
-        "status": "CONFIRMED",
-        "confirmed_profile": updated_profile,
-        "missing_information": state.missing_information,
-        "stage": state.stage,
-        "eligibility_invalidated": invalidated,
-        "agent_message": agent_message,
-    }
+        return _confirm_profile_and_advance(db, state, payload.expected_version)
+    except ProfileConcurrencyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@app.post("/api/cases/{case_id}/profile/reject", tags=["Profile"])
-def reject_profile_endpoint(case_id: str, db: Session = Depends(get_db)):
+@case_router.post("/profile/reject", tags=["Profile"])
+def reject_profile_endpoint(
+    case_id: str, payload: ConfirmProfileRequest, db: Session = Depends(get_db),
+):
     """
     Rejects pending proposed facts.
     Confirmed profile in PostgreSQL remains completely untouched.
@@ -476,10 +582,12 @@ def reject_profile_endpoint(case_id: str, db: Session = Depends(get_db)):
     if not state:
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found.")
 
-    if not state.pending_confirmation:
-        raise HTTPException(status_code=400, detail="No pending profile changes to reject.")
-
-    rejected_profile = reject_and_persist_profile(db=db, state=state)
+    if (state.pending_confirmation or {}).get("confirmation_id") != payload.confirmation_id:
+        raise HTTPException(status_code=409, detail="This proposal is no longer pending. Refresh and review the current proposal.")
+    try:
+        rejected_profile = reject_and_persist_profile(db, state, payload.expected_version)
+    except ProfileConcurrencyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {
         "status": "REJECTED",
         "confirmed_profile": rejected_profile,
@@ -500,7 +608,7 @@ def get_supported_profile_fields_endpoint():
     boolean_fields = {
         "land_ownership", "cultivates_land", "active_cultivation_status",
         "is_bpl", "widow_status", "facing_violence_or_abuse_flag",
-        "pregnancy_or_lactation_status", "co_borrower_legal_heir",
+        "pregnancy_or_lactation_status", "co_borrower_legal_heir", "twins_or_triplets_in_second_birth",
     }
     number_fields = {
         "age", "land_acres", "land_holding_acres", "annual_income_inr",
@@ -532,7 +640,7 @@ def get_supported_profile_fields_endpoint():
     return {"fields": fields_meta}
 
 
-@app.post("/api/cases/{case_id}/profile/edit", tags=["Profile"])
+@case_router.post("/profile/edit", tags=["Profile"])
 def edit_profile_field_endpoint(
     case_id: str, payload: ManualEditProfileRequest, db: Session = Depends(get_db)
 ):
@@ -552,29 +660,25 @@ def edit_profile_field_endpoint(
             state=state,
             field=payload.field,
             value=payload.value,
-            auto_confirm=payload.auto_confirm,
+            auto_confirm=False,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    if state.pending_confirmation:
-        ConfirmationRepository.create_confirmation(
-            db=db,
-            confirmation_id=state.pending_confirmation["confirmation_id"],
-            case_id=case_id,
-            proposed_changes=state.pending_confirmation.get("changes", []),
-            raw_patch=state.pending_confirmation.get("raw_patch", {}),
-        )
-
-    persist_agent_state(db, state)
-    return res
+    version = profile_version(db, case_id)
+    stage_profile_proposal(db, state)
+    if payload.auto_confirm and res.get("confirmation_required"):
+        db.flush()
+        return _confirm_profile_and_advance(db, state, version)
+    persist_agent_state(db, state, persist_profile=False)
+    return {**res, "profile_version": version}
 
 
 # =========================================================================
 # OBSERVABILITY ENDPOINTS
 # =========================================================================
 
-@app.get("/api/cases/{case_id}/activity", tags=["Observability"])
+@case_router.get("/activity", tags=["Observability"])
 def get_activity_endpoint(case_id: str, db: Session = Depends(get_db)):
     """Retrieves chronological Agent Activity audit log for the case."""
     events = EventRepository.list_agent_events(db, case_id)
@@ -601,8 +705,8 @@ def get_activity_endpoint(case_id: str, db: Session = Depends(get_db)):
 # MULTI-SCHEME EVALUATION & SELECTION ENDPOINTS
 # =========================================================================
 
-@app.post(
-    "/api/cases/{case_id}/schemes/evaluate",
+@case_router.post(
+    "/schemes/evaluate",
     response_model=SchemeEvaluationListResponse,
     tags=["Multi-Scheme"],
 )
@@ -624,7 +728,7 @@ def evaluate_case_schemes_endpoint(case_id: str, db: Session = Depends(get_db)):
 
     try:
         items = MultiSchemeCoordinator.evaluate_all_candidate_schemes(state, db=db)
-        persist_agent_state(db, state)
+        persist_agent_state(db, state, persist_profile=False)
         return SchemeEvaluationListResponse(
             case_id=case_id,
             profile_fingerprint=state.get_profile_fingerprint(),
@@ -635,8 +739,8 @@ def evaluate_case_schemes_endpoint(case_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@app.get(
-    "/api/cases/{case_id}/schemes",
+@case_router.get(
+    "/schemes",
     response_model=SchemeEvaluationListResponse,
     tags=["Multi-Scheme"],
 )
@@ -714,8 +818,8 @@ def get_schemes_catalog_endpoint():
     }
 
 
-@app.post(
-    "/api/cases/{case_id}/schemes/select",
+@case_router.post(
+    "/schemes/select",
     response_model=ApplicationListResponse,
     tags=["Multi-Scheme"],
 )
@@ -737,7 +841,7 @@ def select_schemes_endpoint(
             selected_scheme_ids=payload.selected_scheme_ids,
             db=db,
         )
-        persist_agent_state(db, state)
+        persist_agent_state(db, state, persist_profile=False)
         all_catalog = {s.scheme_id: s for s in load_all_schemes()}
 
         return ApplicationListResponse(
@@ -759,8 +863,8 @@ def select_schemes_endpoint(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@app.get(
-    "/api/cases/{case_id}/applications",
+@case_router.get(
+    "/applications",
     response_model=ApplicationListResponse,
     tags=["Multi-Scheme"],
 )
@@ -790,8 +894,8 @@ def list_case_applications_endpoint(case_id: str, db: Session = Depends(get_db))
     )
 
 
-@app.get(
-    "/api/cases/{case_id}/applications/{application_id}",
+@application_router.get(
+    "",
     response_model=ApplicationItemResponse,
     tags=["Multi-Scheme"],
 )
@@ -817,8 +921,8 @@ def get_application_endpoint(
     )
 
 
-@app.post(
-    "/api/cases/{case_id}/applications/{application_id}/activate",
+@application_router.post(
+    "/activate",
     tags=["Multi-Scheme"],
 )
 def activate_application_endpoint(
@@ -833,7 +937,7 @@ def activate_application_endpoint(
 
     try:
         scheme_id, app_id = MultiSchemeCoordinator.switch_active_application(state, application_id)
-        persist_agent_state(db, state)
+        persist_agent_state(db, state, persist_profile=False)
         return {
             "status": "ACTIVATED",
             "case_id": case_id,
@@ -844,8 +948,8 @@ def activate_application_endpoint(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@app.post(
-    "/api/cases/{case_id}/applications/{application_id}/status",
+@application_router.post(
+    "/status",
     response_model=ApplicationItemResponse,
     tags=["Multi-Scheme"],
 )
@@ -863,6 +967,20 @@ def update_application_status_endpoint(
     if not state:
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found.")
 
+    application = require_application(case_id, application_id, db)
+    allowed_transitions = {
+        "SELECTED": {"PREPARING", "READY_FOR_HANDOFF"},
+        "PREPARING": {"READY_FOR_HANDOFF"},
+        "READY_FOR_HANDOFF": {"SUBMITTED"},
+        "SUBMITTED": {"PENDING"},
+        "RECOVERY_COMPLETED": {"PREPARING"},
+    }
+    next_status = payload.status.value
+    if next_status not in allowed_transitions.get(application.status, set()):
+        raise HTTPException(status_code=409, detail="That application status transition is unavailable.")
+    if next_status == "READY_FOR_HANDOFF" and not handoff_service.verify(state, application_id, db).passed:
+        raise HTTPException(status_code=409, detail="Complete pre-submission verification first.")
+
     try:
         updated_app = MultiSchemeCoordinator.update_application_status(
             state=state,
@@ -870,7 +988,7 @@ def update_application_status_endpoint(
             new_status=payload.status.value,
             db=db,
         )
-        persist_agent_state(db, state)
+        persist_agent_state(db, state, persist_profile=False)
         all_catalog = {s.scheme_id: s for s in load_all_schemes()}
         return ApplicationItemResponse(
             application_id=updated_app.id,
@@ -904,8 +1022,8 @@ from backend.app.services.document_coordinator import DocumentCoordinator
 doc_coordinator = DocumentCoordinator()
 
 
-@app.get(
-    "/api/cases/{case_id}/applications/{application_id}/documents",
+@application_router.get(
+    "/documents",
     tags=["Documents & Readiness"],
 )
 def get_application_documents_endpoint(
@@ -919,8 +1037,17 @@ def get_application_documents_endpoint(
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found.")
 
     checklist = doc_coordinator.get_application_checklist(state, application_id, db=db)
-    from backend.app.db.repositories.document_repository import DocumentRepository
+    from backend.app.db.repositories.document_repository import DocumentDiscrepancyRepository, DocumentRepository
     docs = DocumentRepository.list_by_application(db, application_id)
+    open_discrepancies = {}
+    for discrepancy in DocumentDiscrepancyRepository.list_by_application(db, application_id):
+        if discrepancy.status == "OPEN":
+            open_discrepancies.setdefault(discrepancy.document_id, []).append({
+                "discrepancy_id": discrepancy.id,
+                "field_name": discrepancy.field_name,
+                "profile_value": discrepancy.profile_value,
+                "document_value": discrepancy.document_value,
+            })
 
     return {
         "case_id": case_id,
@@ -936,6 +1063,8 @@ def get_application_documents_endpoint(
                 "sha256": d.sha256_hash,
                 "extraction_status": d.extraction_status,
                 "verification_status": d.verification_status,
+                "extracted_data": d.extracted_data,
+                "discrepancies": open_discrepancies.get(d.id, []),
                 "created_at": d.created_at.isoformat() if d.created_at else None,
             }
             for d in docs
@@ -943,8 +1072,8 @@ def get_application_documents_endpoint(
     }
 
 
-@app.post(
-    "/api/cases/{case_id}/applications/{application_id}/documents",
+@application_router.post(
+    "/documents",
     response_model=DocumentUploadResponse,
     tags=["Documents & Readiness"],
 )
@@ -980,8 +1109,9 @@ async def upload_document_endpoint(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@app.get(
-    "/api/cases/{case_id}/applications/{application_id}/documents/{document_id}",
+@application_router.get(
+    "/documents/{document_id}",
+    dependencies=[Depends(require_document)],
     response_model=DocumentItemResponse,
     tags=["Documents & Readiness"],
 )
@@ -1033,8 +1163,9 @@ def get_document_details_endpoint(
     )
 
 
-@app.post(
-    "/api/cases/{case_id}/applications/{application_id}/documents/{document_id}/process",
+@application_router.post(
+    "/documents/{document_id}/process",
+    dependencies=[Depends(require_document)],
     response_model=DocumentItemResponse,
     tags=["Documents & Readiness"],
 )
@@ -1060,8 +1191,9 @@ def process_document_endpoint(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@app.post(
-    "/api/cases/{case_id}/applications/{application_id}/documents/{document_id}/resolve",
+@application_router.post(
+    "/documents/{document_id}/resolve",
+    dependencies=[Depends(require_document)],
     tags=["Documents & Readiness"],
 )
 def resolve_discrepancy_endpoint(
@@ -1082,29 +1214,28 @@ def resolve_discrepancy_endpoint(
 
     # Find discrepancy ID
     from backend.app.db.repositories.document_repository import DocumentDiscrepancyRepository
-    target_disc_id = discrepancy_id
-    if not target_disc_id:
-        discs = DocumentDiscrepancyRepository.list_by_document(db, document_id)
-        open_d = next((d for d in discs if d.status == "OPEN"), None)
-        if not open_d:
-            raise HTTPException(status_code=404, detail="No open discrepancy found for this document.")
-        target_disc_id = open_d.id
+    discs = DocumentDiscrepancyRepository.list_by_document(db, document_id)
+    target = next((
+        d for d in discs if d.application_id == application_id and d.status == "OPEN"
+        and (discrepancy_id is None or d.id == discrepancy_id)
+    ), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="No matching open discrepancy found for this document.")
 
     try:
         res = doc_coordinator.resolve_discrepancy(
             state=state,
-            discrepancy_id=target_disc_id,
+            discrepancy_id=target.id,
             resolution=payload.resolution,
             db=db,
         )
-        persist_agent_state(db, state)
         return res
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@app.get(
-    "/api/cases/{case_id}/applications/{application_id}/readiness",
+@application_router.get(
+    "/readiness",
     response_model=ApplicationReadiness,
     tags=["Documents & Readiness"],
 )
@@ -1122,8 +1253,9 @@ def get_application_readiness_endpoint(
     return readiness
 
 
-@app.post(
-    "/api/cases/{case_id}/applications/{application_id}/documents/{document_id}/link",
+@application_router.post(
+    "/documents/{document_id}/link",
+    dependencies=[Depends(require_document)],
     tags=["Documents & Readiness"],
 )
 def link_document_endpoint(
@@ -1158,7 +1290,7 @@ def link_document_endpoint(
 # PHASE 6: PRE-SUBMISSION DOSSIER & CSC/VLE HANDOFF
 # =========================================================================
 
-@app.get("/api/cases/{case_id}/applications/{application_id}/pre-submission-verification", response_model=PreSubmissionVerification, tags=["Pre-Submission Handoff"])
+@application_router.get("/pre-submission-verification", response_model=PreSubmissionVerification, tags=["Pre-Submission Handoff"])
 def pre_submission_verification_endpoint(case_id: str, application_id: str, db: Session = Depends(get_db)):
     state = load_case(db, case_id)
     if not state:
@@ -1176,23 +1308,23 @@ def _generate_handoff(case_id: str, application_id: str, db: Session) -> Handoff
         raise HTTPException(status_code=409, detail=str(exc))
 
 
-@app.post("/api/cases/{case_id}/applications/{application_id}/reference-sheet", response_model=HandoffPackageResponse, tags=["Pre-Submission Handoff"])
+@application_router.post("/reference-sheet", response_model=HandoffPackageResponse, tags=["Pre-Submission Handoff"])
 def generate_reference_sheet_endpoint(case_id: str, application_id: str, db: Session = Depends(get_db)):
     """Generates the concise reference sheet and its matching dossier snapshot."""
     return _generate_handoff(case_id, application_id, db)
 
 
-@app.post("/api/cases/{case_id}/applications/{application_id}/dossier", response_model=HandoffPackageResponse, tags=["Pre-Submission Handoff"])
+@application_router.post("/dossier", response_model=HandoffPackageResponse, tags=["Pre-Submission Handoff"])
 def generate_dossier_endpoint(case_id: str, application_id: str, db: Session = Depends(get_db)):
     return _generate_handoff(case_id, application_id, db)
 
 
-@app.post("/api/cases/{case_id}/applications/{application_id}/handoff-package", response_model=HandoffPackageResponse, tags=["Pre-Submission Handoff"])
+@application_router.post("/handoff-package", response_model=HandoffPackageResponse, tags=["Pre-Submission Handoff"])
 def generate_handoff_package_endpoint(case_id: str, application_id: str, db: Session = Depends(get_db)):
     return _generate_handoff(case_id, application_id, db)
 
 
-@app.get("/api/cases/{case_id}/applications/{application_id}/handoff-package", response_model=HandoffPackageResponse, tags=["Pre-Submission Handoff"])
+@application_router.get("/handoff-package", response_model=HandoffPackageResponse, tags=["Pre-Submission Handoff"])
 def get_handoff_package_endpoint(case_id: str, application_id: str, db: Session = Depends(get_db)):
     state = load_case(db, case_id)
     if not state:
@@ -1203,7 +1335,7 @@ def get_handoff_package_endpoint(case_id: str, application_id: str, db: Session 
     return package
 
 
-@app.get("/api/cases/{case_id}/applications/{application_id}/handoff-package/{package_id}/{artifact}", tags=["Pre-Submission Handoff"])
+@application_router.get("/handoff-package/{package_id}/{artifact}", tags=["Pre-Submission Handoff"])
 def download_handoff_artifact_endpoint(case_id: str, application_id: str, package_id: str, artifact: str, db: Session = Depends(get_db)):
     """Streams a controlled PDF download and never reveals a server filesystem path."""
     state = load_case(db, case_id)
@@ -1213,34 +1345,37 @@ def download_handoff_artifact_endpoint(case_id: str, application_id: str, packag
         path = handoff_service.package_file(state, application_id, package_id, artifact, db)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Requested current package artifact is unavailable.")
-    return FileResponse(path, media_type="application/pdf", filename=f"yojana-saathi-{artifact}.pdf")
+    return FileResponse(
+        path, media_type="application/pdf", filename=f"yojana-saathi-{artifact}.pdf",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 # Phase 7: external evidence only; no portal polling or submission is performed.
-@app.post("/api/cases/{case_id}/applications/{application_id}/rejection", response_model=RecoveryStateResponse, tags=["Rejection Recovery"])
+@application_router.post("/rejection", response_model=RecoveryStateResponse, tags=["Rejection Recovery"])
 def claim_rejection_endpoint(case_id: str, application_id: str, db: Session = Depends(get_db)):
     try: return rejection_recovery_service.claim(db, case_id, application_id)
-    except ValueError as exc: raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc: raise HTTPException(status_code=409, detail=str(exc))
 
-@app.post("/api/cases/{case_id}/applications/{application_id}/rejection/{event_id}/evidence", tags=["Rejection Recovery"])
+@application_router.post("/rejection/{event_id}/evidence", tags=["Rejection Recovery"])
 def add_rejection_evidence_endpoint(case_id: str, application_id: str, event_id: str, payload: RejectionEvidenceRequest, db: Session = Depends(get_db)):
     try:
         evidence=rejection_recovery_service.evidence(db,case_id,application_id,event_id,payload)
         return {"evidence_id":evidence.id,"application_id":application_id,"status":evidence.status}
     except ValueError as exc: raise HTTPException(status_code=400,detail=str(exc))
 
-@app.post("/api/cases/{case_id}/applications/{application_id}/rejection/{event_id}/decode", response_model=RejectionDecodeResult, tags=["Rejection Recovery"])
+@application_router.post("/rejection/{event_id}/decode", response_model=RejectionDecodeResult, tags=["Rejection Recovery"])
 def decode_rejection_endpoint(case_id: str, application_id: str, event_id: str, db: Session = Depends(get_db)):
     try: return rejection_recovery_service.decode(db,case_id,application_id,event_id)
     except ValueError as exc: raise HTTPException(status_code=409,detail=str(exc))
 
-@app.get("/api/cases/{case_id}/applications/{application_id}/rejection", response_model=RecoveryStateResponse, tags=["Rejection Recovery"])
-@app.get("/api/cases/{case_id}/applications/{application_id}/recovery", response_model=RecoveryStateResponse, tags=["Rejection Recovery"])
+@application_router.get("/rejection", response_model=RecoveryStateResponse, tags=["Rejection Recovery"])
+@application_router.get("/recovery", response_model=RecoveryStateResponse, tags=["Rejection Recovery"])
 def get_recovery_state_endpoint(case_id: str, application_id: str, db: Session = Depends(get_db)):
     try: return rejection_recovery_service.state(db,case_id,application_id)
     except ValueError as exc: raise HTTPException(status_code=404,detail=str(exc))
 
-@app.post("/api/cases/{case_id}/applications/{application_id}/rejection/{event_id}/recovery/action", response_model=RecoveryStateResponse, tags=["Rejection Recovery"])
+@application_router.post("/rejection/{event_id}/recovery/action", response_model=RecoveryStateResponse, tags=["Rejection Recovery"])
 def recovery_action_endpoint(case_id: str, application_id: str, event_id: str, payload: RecoveryActionRequest, db: Session = Depends(get_db)):
     try: return rejection_recovery_service.recovery_action(db,case_id,application_id,event_id,payload.action,payload.evidence_note)
     except ValueError as exc: raise HTTPException(status_code=409,detail=str(exc))
@@ -1260,7 +1395,7 @@ def voice_ui_endpoint():
 
 
 @app.get("/api/voice/languages", response_model=SupportedLanguagesResponse, tags=["Voice"])
-@app.get("/api/cases/{case_id}/voice/languages", response_model=SupportedLanguagesResponse, tags=["Voice"])
+@case_router.get("/voice/languages", response_model=SupportedLanguagesResponse, tags=["Voice"])
 def get_supported_languages_endpoint(case_id: Optional[str] = None):
     """Returns allowlisted interaction languages (en, hi, te) and browser locale metadata."""
     return SupportedLanguagesResponse(
@@ -1269,7 +1404,7 @@ def get_supported_languages_endpoint(case_id: Optional[str] = None):
     )
 
 
-@app.post("/api/cases/{case_id}/voice", response_model=VoiceTurnResponse, tags=["Voice"])
+@case_router.post("/voice", response_model=VoiceTurnResponse, tags=["Voice"])
 async def process_voice_turn_endpoint(
     case_id: str,
     audio: UploadFile = File(..., description="Speech audio file (WAV, MP3, WebM, OGG, M4A, FLAC)"),
@@ -1311,4 +1446,5 @@ async def process_voice_turn_endpoint(
         raise HTTPException(status_code=500, detail=f"Voice processing failed: {e}")
 
 
-
+case_router.include_router(application_router)
+app.include_router(case_router)

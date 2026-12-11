@@ -34,13 +34,17 @@ def load_case(db: Session, case_id: str) -> Optional[AgentState]:
         profile_dict = dict(case.profile.profile_data)
 
     # 2. Scheme Applications
+    applications = sorted(case.applications, key=lambda app: (app.created_at, app.id))
     applications_dict = {
         app.scheme_id: {"id": app.id, "status": app.status}
-        for app in case.applications
+        for app in applications
     }
-    selected_schemes = [app.scheme_id for app in case.applications]
-    active_scheme_id = selected_schemes[0] if selected_schemes else None
-    active_application_id = applications_dict[active_scheme_id]["id"] if active_scheme_id else None
+    selected_schemes = list(applications_dict)
+    stored_application_id = (case.metadata_json or {}).get("active_application_id")
+    active_application = next(
+        (app for app in applications if app.id == stored_application_id),
+        applications[0] if applications else None,
+    )
 
     # 3. Active Evaluations
     eligible: List[str] = []
@@ -101,8 +105,8 @@ def load_case(db: Session, case_id: str) -> Optional[AgentState]:
         eliminated_schemes=eliminated,
         selected_schemes=selected_schemes,
         applications=applications_dict,
-        active_scheme_id=active_scheme_id,
-        active_application_id=active_application_id,
+        active_scheme_id=active_application.scheme_id if active_application else None,
+        active_application_id=active_application.id if active_application else None,
         pending_confirmation=pending_conf_dict,
         evaluated_profile_fingerprint=evaluated_fp,
         asked_questions=asked,
@@ -122,6 +126,7 @@ def persist_agent_state(
     state: AgentState,
     activity: Optional[AgentActivity] = None,
     expected_profile_version: Optional[int] = None,
+    *, persist_profile: bool = True, commit: bool = True,
 ) -> Case:
     """
     Transactionally persists the current AgentState to PostgreSQL.
@@ -142,14 +147,13 @@ def persist_agent_state(
     case.candidate_schemes = state.candidate_schemes
     case.missing_information = state.missing_information
 
-    # Persist language preference and documents in case metadata
+    # Preserve existing case metadata when recording the current agent context.
     meta = dict(case.metadata_json or {})
     meta["language_preference"] = getattr(state, "language_preference", "en")
     meta["documents"] = list(getattr(state, "documents", []))
-    case.metadata_json = meta
 
     # 2. Persist Confirmed Profile
-    if state.profile:
+    if persist_profile and state.profile:
         ProfileRepository.upsert_profile(
             db=db,
             case_id=state.case_id,
@@ -170,6 +174,9 @@ def persist_agent_state(
         elif existing_app.status != app_status:
             ApplicationRepository.update_status(db, existing_app.id, app_status)
 
+    active_application = state.applications.get(state.active_scheme_id)
+    case.metadata_json = {**meta, "active_application_id": active_application["id"] if active_application else None}
+
     # 4. Persist Agent Activity Event if supplied
     if activity:
         EventRepository.record_agent_event(
@@ -187,8 +194,10 @@ def persist_agent_state(
                 "candidate_count": activity.candidate_schemes_count,
                 "termination_reason": activity.termination_reason,
             },
+            commit=False,
         )
 
-    db.commit()
-    db.refresh(case)
+    if commit:
+        db.commit()
+        db.refresh(case)
     return case

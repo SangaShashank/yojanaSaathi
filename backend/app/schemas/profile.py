@@ -28,6 +28,7 @@ class CitizenProfile(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     # Common demographic fields
+    name: Optional[str] = None
     age: Optional[int] = None
     gender: Optional[str] = None
     state: Optional[str] = None
@@ -67,6 +68,8 @@ class CitizenProfile(BaseModel):
     facing_violence_or_abuse_flag: Optional[bool] = None
     girl_child_age: Optional[int] = None
     existing_ssy_accounts_count: Optional[int] = None
+    guardian_relationship: Optional[str] = None
+    twins_or_triplets_in_second_birth: Optional[bool] = None
     co_borrower_legal_heir: Optional[bool] = None
 
     def get_field_value(self, field_name: str) -> tuple[Any, bool]:

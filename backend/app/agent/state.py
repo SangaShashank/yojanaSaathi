@@ -121,6 +121,7 @@ class AgentState(BaseModel):
         Recomputes missing critical fields based on candidate schemes and confirmed profile facts.
         """
         from backend.app.schemas.profile import CitizenProfile
+        from backend.app.services.eligibility_engine import missing_condition_field
         from backend.app.services.scheme_loader import load_all_schemes
 
         profile_obj = CitizenProfile.model_validate(self.profile)
@@ -132,12 +133,12 @@ class AgentState(BaseModel):
         unresolved_conds = []
         for scheme in schemes:
             for cond in scheme.eligibility.conditions:
-                val, is_known = profile_obj.get_field_value(cond.field)
-                if not is_known:
-                    required_fields.add(cond.field)
+                field = missing_condition_field(cond, profile_obj)
+                if field:
+                    required_fields.add(field)
                     unresolved_conds.append({
                         "scheme_id": scheme.scheme_id,
-                        "field": cond.field,
+                        "field": field,
                         "op": cond.op,
                     })
 

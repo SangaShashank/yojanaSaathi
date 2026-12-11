@@ -21,6 +21,7 @@ class HandoffPackage(Base):
     scheme_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     profile_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     evaluation_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("scheme_evaluations.id", ondelete="SET NULL"), nullable=True)
+    snapshot_digest: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     readiness_status: Mapped[str] = mapped_column(String(64), nullable=False)
     reference_sheet_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     dossier_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

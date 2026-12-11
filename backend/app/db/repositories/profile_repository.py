@@ -5,6 +5,8 @@ Data access layer for confirmed citizen profiles with optimistic concurrency pro
 """
 
 from typing import Any, Dict, Optional
+from sqlalchemy import update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from backend.app.db.models.profile import Profile
 
@@ -29,35 +31,30 @@ class ProfileRepository:
         fingerprint: str,
         confirmed: bool = True,
         expected_version: Optional[int] = None,
+        *, commit: bool = True,
     ) -> Profile:
-        """
-        Upserts confirmed profile for a case.
-        Enforces optimistic concurrency checks if expected_version is provided.
-        """
-        existing = db.query(Profile).filter(Profile.case_id == case_id).first()
+        existing = ProfileRepository.get_by_case_id(db, case_id)
+        current_version = existing.version if existing else 0
+        if expected_version is not None and current_version != expected_version:
+            raise ProfileConcurrencyError("The confirmed profile changed. Refresh and review the proposal again.")
+
+        values = {
+            "profile_data": profile_data, "profile_fingerprint": fingerprint,
+            "confirmed": confirmed, "version": current_version + 1,
+        }
         if existing:
-            if expected_version is not None and existing.version != expected_version:
-                raise ProfileConcurrencyError(
-                    f"Conflict detected on profile for case {case_id}: "
-                    f"expected version {expected_version} but database version is {existing.version}."
-                )
-
-            existing.profile_data = profile_data
-            existing.profile_fingerprint = fingerprint
-            existing.confirmed = confirmed
-            existing.version += 1
+            statement = update(Profile).where(
+                Profile.case_id == case_id, Profile.version == current_version,
+            ).values(**values)
+        else:
+            statement = insert(Profile).values(case_id=case_id, **values).on_conflict_do_nothing(
+                index_elements=[Profile.case_id],
+            )
+        profile = db.scalars(
+            statement.returning(Profile), execution_options={"populate_existing": True},
+        ).one_or_none()
+        if profile is None:
+            raise ProfileConcurrencyError("The confirmed profile changed. Refresh and review the proposal again.")
+        if commit:
             db.commit()
-            db.refresh(existing)
-            return existing
-
-        profile = Profile(
-            case_id=case_id,
-            profile_data=profile_data,
-            profile_fingerprint=fingerprint,
-            confirmed=confirmed,
-            version=1,
-        )
-        db.add(profile)
-        db.commit()
-        db.refresh(profile)
         return profile

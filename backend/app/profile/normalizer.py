@@ -336,6 +336,7 @@ def normalize_field(field_name: str, value: Any) -> Tuple[Any, bool]:
         "pregnancy_or_lactation_status",
         "facing_violence_or_abuse_flag",
         "co_borrower_legal_heir",
+        "twins_or_triplets_in_second_birth",
     ]:
         return normalize_boolean(value)
 

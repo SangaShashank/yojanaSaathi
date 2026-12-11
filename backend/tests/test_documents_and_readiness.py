@@ -677,15 +677,15 @@ def test_test_22_readiness_recomputation_after_document_status_change():
 def test_test_23_database_reload_reconstructs_document_readiness_state():
     with get_session() as db:
         case = CaseRepository.create_case(db)
-        ProfileRepository.upsert_profile(db, case.id, {"name": "Ravi Kumar", "land_acres": 3.5}, "fp_23")
+        ProfileRepository.upsert_profile(db, case.id, {"name": "Ravi Kumar", "land_acres": 3.5, "district": "Warangal", "state": "Telangana"}, "fp_23")
         app_rec = ApplicationRepository.create_application(db, case_id=case.id, scheme_id="pm_kisan_001")
         db.commit()
 
         storage = StorageAdapter()
         coord = DocumentCoordinator(storage_adapter=storage)
-        pdf_bytes = make_sample_pdf("Name: Ravi Kumar Land: 3.5 acres District: Warangal")
+        pdf_bytes = make_sample_pdf("Name: Ravi Kumar Land: 3.5 acres District: Warangal State: Telangana")
 
-        state = AgentState(case_id=case.id)
+        state = load_case(db, case.id)
         state.applications["pm_kisan_001"] = {"id": app_rec.id, "scheme_id": "pm_kisan_001"}
         state.active_application_id = app_rec.id
 
@@ -839,7 +839,10 @@ def test_test_27_agent_selects_resolve_document_discrepancy_when_mismatch():
 # TEST 28: Agent selects READY_FOR_HANDOFF when all requirements verified
 # ===========================================================================
 def test_test_28_agent_selects_ready_for_handoff():
-    state = AgentState(case_id="case_28")
+    state = AgentState(case_id="case_28", profile={
+        "name": "Ravi Kumar", "land_acres": 3.0, "district": "Warangal", "state": "Telangana",
+        "age": 42, "gender": "male", "farmer_id_status": "registered",
+    })
     state.applications["pm_kisan_001"] = {"id": "app_28", "scheme_id": "pm_kisan_001"}
     state.selected_schemes = ["pm_kisan_001"]
     state.active_application_id = "app_28"
@@ -859,6 +862,7 @@ def test_test_28_agent_selects_ready_for_handoff():
             "status": "VERIFIED",
             "verification_status": "VERIFIED",
             "discrepancies": [],
+            "extracted_data": dict(state.profile),
         },
         {
             "id": "doc_land",
@@ -867,6 +871,7 @@ def test_test_28_agent_selects_ready_for_handoff():
             "status": "VERIFIED",
             "verification_status": "VERIFIED",
             "discrepancies": [],
+            "extracted_data": dict(state.profile),
         },
         {
             "id": "doc_passbook",
@@ -875,6 +880,7 @@ def test_test_28_agent_selects_ready_for_handoff():
             "status": "VERIFIED",
             "verification_status": "VERIFIED",
             "discrepancies": [],
+            "extracted_data": dict(state.profile),
         },
         {
             "id": "doc_farmer_id",
@@ -883,6 +889,7 @@ def test_test_28_agent_selects_ready_for_handoff():
             "status": "VERIFIED",
             "verification_status": "VERIFIED",
             "discrepancies": [],
+            "extracted_data": dict(state.profile),
         },
     ]
 
@@ -953,6 +960,7 @@ def test_section_39_end_to_end_proof_application_isolation():
             profile_data={
                 "name": "Ravi Kumar",
                 "state": "Telangana",
+                "district": "Warangal",
                 "occupation": "Farmer",
                 "land_acres": 3.0,
                 "land_holding_acres": 3.0,
@@ -969,6 +977,7 @@ def test_section_39_end_to_end_proof_application_isolation():
         state.profile = {
             "name": "Ravi Kumar",
             "state": "Telangana",
+                "district": "Warangal",
             "occupation": "Farmer",
             "land_acres": 3.0,
             "land_holding_acres": 3.0,
@@ -993,7 +1002,7 @@ def test_section_39_end_to_end_proof_application_isolation():
         # Step 3: User uploads land record for Application A
         storage = StorageAdapter()
         coord = DocumentCoordinator(storage_adapter=storage)
-        pdf_bytes = make_sample_pdf("Farmer Name: Ravi Kumar Extent: 3.0 acres Survey No: 88/A")
+        pdf_bytes = make_sample_pdf("Farmer Name: Ravi Kumar Extent: 3.0 acres Survey No: 88/A District: Warangal State: Telangana")
 
         up_resp = coord.upload_document(
             state=state,
@@ -1074,6 +1083,7 @@ def test_fastapi_phase5_endpoints():
             profile_data={
                 "name": "Ravi Kumar",
                 "state": "Telangana",
+                "district": "Warangal",
                 "occupation": "farmer",
                 "occupation_type": "landowner",
                 "active_cultivation_status": True,
@@ -1107,7 +1117,7 @@ def test_fastapi_phase5_endpoints():
     assert len(chk_data["uploaded_documents"]) == 0
 
     # 3. POST upload document endpoint (multipart)
-    pdf_bytes = make_sample_pdf("Farmer Name: Ravi Kumar Extent: 3.0 acres Survey No: 12/A")
+    pdf_bytes = make_sample_pdf("Farmer Name: Ravi Kumar Extent: 3.0 acres Survey No: 12/A District: Warangal State: Telangana")
     files = {"file": ("land_record.pdf", pdf_bytes, "application/pdf")}
     data = {"document_type": "land_record"}
 

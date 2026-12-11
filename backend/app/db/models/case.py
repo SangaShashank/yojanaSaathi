@@ -24,6 +24,8 @@ class Case(Base):
     user_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    owner_access_digest: Mapped[Optional[str]] = mapped_column(String(64))
+    operator_access_digest: Mapped[Optional[str]] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(
         String(32), default="ACTIVE", index=True, nullable=False
     )

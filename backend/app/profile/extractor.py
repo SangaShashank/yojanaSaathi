@@ -234,6 +234,24 @@ class ProfileExtractor:
                 changes["girl_child_age"] = g_age
                 explicitly_stated.append("girl_child_age")
 
+        guardian = re.search(r"\bi am (?:the )?(parent|mother|father|legal guardian) of the girl\b", lower)
+        if guardian:
+            changes["guardian_relationship"] = guardian.group(1)
+            explicitly_stated.append("guardian_relationship")
+        elif lower.rstrip(".") == "i am neither the parent nor the legal guardian of the girl":
+            changes["guardian_relationship"] = "other"
+            explicitly_stated.append("guardian_relationship")
+
+        multiple_birth = re.fullmatch(r"(no )?twins or triplets were born in the second birth[.]?", lower)
+        if multiple_birth:
+            changes["twins_or_triplets_in_second_birth"] = not multiple_birth.group(1)
+            explicitly_stated.append("twins_or_triplets_in_second_birth")
+
+        accounts = re.search(r"\b(\d+) (?:existing )?(?:sukanya samriddhi|ssy) accounts?\b", lower)
+        if accounts:
+            changes["existing_ssy_accounts_count"] = int(accounts.group(1))
+            explicitly_stated.append("existing_ssy_accounts_count")
+
         # 5. Citizen Age extraction
         # e.g., "I am 42", "age is 45", "my age is 45", "42 years old", "am 42,"
         # Guard: Do not attribute third-person age (e.g., "my daughter is 14", "my husband is 42") to the citizen!
@@ -257,7 +275,7 @@ class ProfileExtractor:
 
         # 6. Ambiguous standalone number statements: "I have five", "I have 5" (no unit specified)
         vague_have = re.search(r"\b(?:i have|have)\s+(?:five|5|four|4|three|3|two|2|ten|10)\b(?!\s*(?:acres?|ac|lakh|rs|years))", lower)
-        if vague_have and "land_holding_acres" not in changes and "annual_income_inr" not in changes and "age" not in changes:
+        if vague_have and not changes.keys() & {"land_holding_acres", "annual_income_inr", "age", "existing_ssy_accounts_count"}:
             ambiguous_fields.append("land_holding_acres")
 
         # 7. Gender extraction

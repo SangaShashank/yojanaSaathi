@@ -7,6 +7,8 @@ submission, approval, payment, or official-reference-number capability.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from hashlib import sha256
+import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -20,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.agent.state import AgentState
 from backend.app.db.repositories.application_repository import ApplicationRepository
+from backend.app.db.repositories.case_repository import CaseRepository
 from backend.app.db.repositories.confirmation_repository import ConfirmationRepository
 from backend.app.db.repositories.document_repository import DocumentDiscrepancyRepository, DocumentRepository
 from backend.app.db.repositories.evaluation_repository import SchemeEvaluationRepository
@@ -48,33 +51,41 @@ class HandoffService:
         self.document_coordinator = document_coordinator or DocumentCoordinator()
 
     def verify(self, state: AgentState, application_id: str, db: Optional[Session] = None) -> PreSubmissionVerification:
+        verification, _, _ = self._assess(state, application_id, db)
+        return verification
+
+    def _assess(
+        self, state: AgentState, application_id: str, db: Optional[Session],
+    ) -> Tuple[PreSubmissionVerification, Optional[HandoffPackageData], Optional[str]]:
         now = datetime.now(timezone.utc)
-        blocking: List[str] = []
-        warnings: List[str] = []
         app, scheme_id, app_status = self._application(state, application_id, db)
         if not app:
-            return PreSubmissionVerification(application_id=application_id, scheme_id="unknown", profile_confirmed=False,
-                eligibility_current=False, blocking_items=["APPLICATION_NOT_FOUND"], warnings=[], verified_at=now)
+            return PreSubmissionVerification(
+                application_id=application_id, scheme_id="unknown", profile_confirmed=False,
+                eligibility_current=False, blocking_items=["APPLICATION_NOT_FOUND"], verified_at=now,
+            ), None, None
 
         profile, profile_confirmed, fingerprint = self._profile(state, db)
+        evaluation, eligibility_current = self._evaluation(state, scheme_id, application_id, fingerprint, db)
+        outcome = self._get(evaluation, "outcome")
+        readiness = self.document_coordinator.compute_readiness(
+            state.model_copy(update={"profile": profile}), application_id, db=db, record_event=False,
+        )
+        discrepancies = self._all_discrepancies(state, application_id, db)
+        blocking: List[str] = []
+        warnings: List[str] = []
         if not profile_confirmed:
             blocking.append("PROFILE_NOT_CONFIRMED")
         if self._has_pending_confirmation(state, db):
             blocking.append("PENDING_PROFILE_CONFIRMATION")
-
         if app_status not in {"SELECTED", "PREPARING", "READY_FOR_HANDOFF"}:
             blocking.append("APPLICATION_NOT_SELECTED")
-
-        evaluation, eligibility_current = self._evaluation(state, scheme_id, application_id, fingerprint, db)
-        outcome = self._get(evaluation, "outcome") if evaluation else None
         if not evaluation:
             blocking.append("NO_CURRENT_EVALUATION")
         elif not eligibility_current:
             blocking.append("STALE_ELIGIBILITY")
         elif outcome != "FULLY_ELIGIBLE":
             blocking.append("ELIGIBILITY_NOT_FULLY_ELIGIBLE")
-
-        readiness = self.document_coordinator.compute_readiness(state, application_id, db=db)
         if readiness.status != "READY_FOR_HANDOFF":
             blocking.append("READINESS_NOT_READY")
         for item in readiness.requirements:
@@ -82,62 +93,97 @@ class HandoffService:
                 blocking.append("UNCONFIGURED_REQUIREMENT")
                 warnings.append("Document requirement information is not configured in the current scheme dataset.")
             elif item.required and item.status != "VERIFIED":
-                # A submitted, unreadable, invalid, or otherwise unverified required
-                # document never satisfies the pre-submission gate.
                 blocking.append("UNREADABLE_DOCUMENT" if item.status == "UNREADABLE" else "MISSING_REQUIRED_DOCUMENT")
-        open_discrepancies = self._open_discrepancies(state, application_id, db)
-        if open_discrepancies:
+        if any(self._get(d, "status") in {"OPEN", "UNRESOLVED", "ESCALATED"} for d in discrepancies):
             blocking.append("UNRESOLVED_DISCREPANCY")
 
-        return PreSubmissionVerification(
+        verification = PreSubmissionVerification(
             application_id=application_id, scheme_id=scheme_id, profile_confirmed=profile_confirmed,
             eligibility_current=eligibility_current, eligibility_outcome=outcome,
             readiness_status=readiness.status, blocking_items=sorted(set(blocking)),
             warnings=sorted(set(warnings)), verified_at=now,
         )
+        if not verification.passed:
+            return verification, None, None
+
+        scheme = get_scheme(scheme_id)
+        relevant = set(scheme.eligibility.critical_fields) if scheme else set()
+        if scheme:
+            relevant.update(condition.field for condition in scheme.eligibility.conditions)
+        relevant.update(("name", "full_name", "age", "state", "district", "occupation", "land_holding_acres", "annual_income"))
+        safe_profile = {key: profile[key] for key in sorted(relevant) if key in profile and profile[key] not in (None, "", "unknown", "UNKNOWN")}
+        raw_reasons = self._get(evaluation, "reasons") or self._get(evaluation, "summary") or {}
+        reasons = raw_reasons if isinstance(raw_reasons, dict) else {"assessment_summary": str(raw_reasons)}
+        discrepancy_rows = [
+            {field: self._get(row, field) for field in ("field_name", "status", "profile_value", "document_value")}
+            for row in sorted(discrepancies, key=lambda row: self._get(row, "id") or self._get(row, "discrepancy_id") or "")
+        ]
+        data = HandoffPackageData(
+            case_id=state.case_id, application_id=application_id, scheme_id=scheme_id,
+            scheme_name=scheme.title_en if scheme else scheme_id, application_status=app_status,
+            profile_fingerprint=fingerprint, profile=safe_profile,
+            eligibility_outcome=outcome, eligibility_reasons=reasons, readiness=readiness.model_dump(),
+            documents=self._documents(state, application_id, db), discrepancies=discrepancy_rows, generated_at=now,
+        )
+        return verification, data, self._get(evaluation, "id")
+
+    @staticmethod
+    def _snapshot_digest(data: HandoffPackageData) -> str:
+        payload = data.model_dump(mode="json", exclude={"generated_at"})
+        return sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     def generate_handoff_package(self, state: AgentState, application_id: str, db: Optional[Session] = None) -> HandoffPackageResponse:
-        verification = self.verify(state, application_id, db)
-        if not verification.passed:
+        if db:
+            CaseRepository.lock_case(db, state.case_id)
+            db.expire_all()
+        verification, data, evaluation_id = self._assess(state, application_id, db)
+        if data is None:
             raise PreSubmissionBlockedError("Pre-submission requirements incomplete: " + ", ".join(verification.blocking_items))
-        data, evaluation_id = self._snapshot(state, application_id, verification, db)
-        # Re-check immediately before persistence so no mixed state is materialized.
-        final_check = self.verify(state, application_id, db)
-        if not final_check.passed or final_check.eligibility_current != verification.eligibility_current:
-            raise PreSubmissionBlockedError("Application changed during package generation; regenerate from a current snapshot.")
 
         package_id = self._new_package_id()
-        reference_key, dossier_key = self._write_pdfs(package_id, data)
-        self._validate_pdf(self._path_for(reference_key), [REFERENCE_DISCLAIMER, data.application_id, data.scheme_name, data.readiness["status"]])
-        self._validate_pdf(self._path_for(dossier_key), [DISCLAIMER, data.application_id, data.scheme_name, data.readiness["status"]])
-
-        if db:
-            package = HandoffPackageRepository.create(
-                db, id=package_id, case_id=data.case_id, application_id=data.application_id, scheme_id=data.scheme_id,
-                profile_fingerprint=data.profile_fingerprint, evaluation_id=evaluation_id,
-                readiness_status=data.readiness["status"], reference_sheet_key=reference_key, dossier_key=dossier_key,
-                status="GENERATED",
-            )
-            EventRepository.record_application_event(db, application_id, "PRE_SUBMISSION_VERIFIED", {"scheme_id": data.scheme_id, "profile_fingerprint": data.profile_fingerprint, "readiness_status": data.readiness["status"]})
-            EventRepository.record_application_event(db, application_id, "REFERENCE_SHEET_GENERATED", {"package_id": package.id})
-            EventRepository.record_application_event(db, application_id, "DOSSIER_GENERATED", {"package_id": package.id})
-            EventRepository.record_application_event(db, application_id, "HANDOFF_PACKAGE_GENERATED", {"package_id": package.id})
-            generated_at = package.generated_at
-        else:
-            generated_at = data.generated_at
-        return self._response(package_id, data, generated_at, reference_key, dossier_key)
+        try:
+            reference_key, dossier_key = self._write_pdfs(package_id, data)
+            self._validate_pdf(self._path_for(reference_key), [REFERENCE_DISCLAIMER, data.application_id, data.scheme_name, data.readiness["status"]])
+            self._validate_pdf(self._path_for(dossier_key), [DISCLAIMER, data.application_id, data.scheme_name, data.readiness["status"]])
+            if db:
+                HandoffPackageRepository.create(
+                    db, id=package_id, case_id=data.case_id, application_id=data.application_id, scheme_id=data.scheme_id,
+                    profile_fingerprint=data.profile_fingerprint, evaluation_id=evaluation_id,
+                    snapshot_digest=self._snapshot_digest(data), readiness_status=data.readiness["status"],
+                    reference_sheet_key=reference_key, dossier_key=dossier_key, status="GENERATED",
+                    generated_at=data.generated_at, commit=False,
+                )
+                EventRepository.record_application_event(db, application_id, "PRE_SUBMISSION_VERIFIED", {
+                    "scheme_id": data.scheme_id, "profile_fingerprint": data.profile_fingerprint,
+                    "readiness_status": data.readiness["status"],
+                }, commit=False)
+                for event in ("REFERENCE_SHEET_GENERATED", "DOSSIER_GENERATED", "HANDOFF_PACKAGE_GENERATED"):
+                    EventRepository.record_application_event(db, application_id, event, {"package_id": package_id}, commit=False)
+                db.commit()
+        except Exception:
+            if db:
+                db.rollback()
+            folder = OUTPUT_ROOT / package_id
+            if folder.is_dir():
+                for filename in ("reference-sheet.pdf", "dossier.pdf"):
+                    (folder / filename).unlink(missing_ok=True)
+                folder.rmdir()
+            raise
+        return self._response(package_id, data, data.generated_at, reference_key, dossier_key)
 
     def get_current_package(self, state: AgentState, application_id: str, db: Session) -> Optional[HandoffPackageResponse]:
+        CaseRepository.lock_case(db, state.case_id)
+        db.expire_all()
+        if not self._application(state, application_id, db)[0]:
+            return None
         package = HandoffPackageRepository.get_current(db, application_id)
         if not package:
             return None
-        verification = self.verify(state, application_id, db)
-        if (not verification.passed or package.profile_fingerprint != self._profile(state, db)[2]
-                or package.readiness_status != verification.readiness_status):
-            HandoffPackageRepository.invalidate_current(db, application_id)
+        _, data, evaluation_id = self._assess(state, application_id, db)
+        if data is None or package.evaluation_id != evaluation_id or package.snapshot_digest != self._snapshot_digest(data):
+            package.status = "INVALIDATED"
             EventRepository.record_application_event(db, application_id, "HANDOFF_PACKAGE_INVALIDATED", {"package_id": package.id})
             return None
-        data, _ = self._snapshot(state, application_id, verification, db)
         return self._response(package.id, data, package.generated_at, package.reference_sheet_key, package.dossier_key)
 
     def package_file(self, state: AgentState, application_id: str, package_id: str, artifact: str, db: Session) -> Path:
@@ -151,28 +197,6 @@ class HandoffService:
         if not path.is_file():
             raise FileNotFoundError("Package artifact is unavailable.")
         return path
-
-    def _snapshot(self, state: AgentState, application_id: str, verification: PreSubmissionVerification, db: Optional[Session]) -> Tuple[HandoffPackageData, Optional[str]]:
-        app, scheme_id, app_status = self._application(state, application_id, db)
-        profile, _, fingerprint = self._profile(state, db)
-        evaluation, _ = self._evaluation(state, scheme_id, application_id, fingerprint, db)
-        scheme = get_scheme(scheme_id)
-        relevant = set((scheme.eligibility.critical_fields if scheme else []) + [c.field for c in (scheme.eligibility.conditions if scheme else [])])
-        relevant.update(k for k in ("name", "full_name", "age", "state", "district", "occupation", "land_holding_acres", "annual_income") if k in profile)
-        safe_profile = {k: profile[k] for k in sorted(relevant) if k in profile and profile[k] not in (None, "", "unknown", "UNKNOWN")}
-        readiness = self.document_coordinator.compute_readiness(state, application_id, db=db).model_dump()
-        documents = self._documents(state, application_id, db)
-        discrepancies = self._all_discrepancies(state, application_id, db)
-        raw_reasons = self._get(evaluation, "reasons") or self._get(evaluation, "summary") or {}
-        reasons = raw_reasons if isinstance(raw_reasons, dict) else {"assessment_summary": str(raw_reasons)}
-        return HandoffPackageData(
-            case_id=state.case_id, application_id=application_id, scheme_id=scheme_id,
-            scheme_name=scheme.title_en if scheme else scheme_id, application_status=app_status,
-            profile_fingerprint=fingerprint, profile=safe_profile,
-            eligibility_outcome=verification.eligibility_outcome or "UNKNOWN",
-            eligibility_reasons=reasons,
-            readiness=readiness, documents=documents, discrepancies=discrepancies, generated_at=datetime.now(timezone.utc),
-        ), self._get(evaluation, "id")
 
     def _application(self, state, application_id, db):
         if db:
@@ -203,9 +227,6 @@ class HandoffService:
         ev = state.scheme_evaluations.get(scheme_id)
         return ev, bool(ev and ev.get("profile_fingerprint") == fingerprint)
 
-    def _open_discrepancies(self, state, application_id, db):
-        return [d for d in self._all_discrepancies(state, application_id, db) if self._get(d, "status") in {"OPEN", "UNRESOLVED", "ESCALATED"}]
-
     def _all_discrepancies(self, state, application_id, db):
         if db:
             return DocumentDiscrepancyRepository.list_by_application(db, application_id)
@@ -222,7 +243,8 @@ class HandoffService:
         return [{"document_id": self._get(d, "id"), "document_type": self._get(d, "document_type"),
                  "filename": self._get(d, "original_filename"), "status": self._get(d, "status"),
                  "verification_status": self._get(d, "verification_status"), "uploaded_at": self._iso(self._get(d, "created_at")),
-                 "extracted_fields": self._get(d, "extracted_data") or {}} for d in docs]
+                 "content_hash": self._get(d, "sha256_hash"), "extracted_fields": self._get(d, "extracted_data") or {}}
+                for d in sorted(docs, key=lambda row: (self._iso(self._get(row, "created_at")) or "", self._get(row, "id") or ""))]
 
     @staticmethod
     def _get(obj, name): return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)

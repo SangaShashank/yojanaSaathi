@@ -46,6 +46,9 @@ STANDARD_QUESTIONS: Dict[str, str] = {
     "widow_status": "Are you applying under the widow assistance category?",
     "facing_violence_or_abuse_flag": "Are you seeking emergency protection or crisis support?",
     "girl_child_age": "What is the age of your girl child for the savings account?",
+    "existing_ssy_accounts_count": "How many Sukanya Samriddhi accounts does your family already have?",
+    "guardian_relationship": "Are you the girl's parent or legal guardian?",
+    "twins_or_triplets_in_second_birth": "Were twins or triplets born in the second birth?",
     "existing_ssy_accounts_count": "How many Sukanya Samriddhi accounts have already been opened for your daughters?",
     "co_borrower_legal_heir": "Do you have a co-borrower or legal heir willing to co-sign the Kisan Credit Card application?",
     "marriage_status": "What is the status of the marriage (pending or recently completed)?",
@@ -413,8 +416,9 @@ class DeterministicPolicy:
     """
 
     @classmethod
-    def select_action(cls, state: AgentState) -> AgentAction:
-        valid_actions = generate_valid_actions(state)
+    def select_action(cls, state: AgentState, valid_actions: Optional[List[AgentAction]] = None) -> AgentAction:
+        if valid_actions is None:
+            valid_actions = generate_valid_actions(state)
 
         # 1. Contradiction takes immediate priority
         for act in valid_actions:

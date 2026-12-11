@@ -31,7 +31,9 @@ class AgentController:
         self.provider = provider or GeminiActionProvider()
         self.dispatcher = dispatcher or ActionDispatcher()
 
-    def step(self, state: AgentState) -> Tuple[AgentActivity, Dict[str, Any]]:
+    def step(
+        self, state: AgentState, *, allowed_actions: Optional[set[ActionType]] = None,
+    ) -> Tuple[AgentActivity, Dict[str, Any]]:
         """
         Executes a single iteration of the Agentic loop.
         """
@@ -70,10 +72,14 @@ class AgentController:
 
         # 2. Observe State & Generate Available Valid Actions
         available_actions = generate_valid_actions(state)
+        if allowed_actions is not None:
+            available_actions = [action for action in available_actions if action.action in allowed_actions]
         available_action_names = [a.action.value for a in available_actions]
 
         # 3. Propose Next Action via Provider (Gemini or Deterministic Policy)
         proposed_action = self.provider.propose_action(state)
+        if allowed_actions is not None and proposed_action.action not in allowed_actions:
+            proposed_action = DeterministicPolicy.select_action(state, available_actions)
 
         # 4. Action Validation Gate
         is_valid, validation_error = ActionValidator.validate(proposed_action, state)
@@ -84,7 +90,7 @@ class AgentController:
                 f"[Iteration {state.iteration}] Proposed action '{proposed_action.action}' rejected: {validation_error}. Triggering fallback."
             )
             # Safe Fallback: select top-ranked valid action from deterministic policy
-            fallback_action = DeterministicPolicy.select_action(state)
+            fallback_action = DeterministicPolicy.select_action(state, available_actions)
             fallback_is_valid, _ = ActionValidator.validate(fallback_action, state)
 
             if fallback_is_valid:

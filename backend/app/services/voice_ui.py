@@ -19,247 +19,32 @@ VOICE_UI_HTML = """<!DOCTYPE html>
     <title>Yojana Saathi — Multilingual Voice & Audio</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Inter:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;600&family=Noto+Sans+Telugu:wght@400;600&display=swap" rel="stylesheet">
-    <style>
-        :root {
-            --bg-primary: #0b0f19;
-            --bg-card: rgba(18, 24, 38, 0.85);
-            --border-card: rgba(255, 255, 255, 0.08);
-            --primary: #10b981;
-            --primary-hover: #059669;
-            --accent: #3b82f6;
-            --accent-glow: rgba(59, 130, 246, 0.25);
-            --text-main: #f8fafc;
-            --text-muted: #94a3b8;
-            --danger: #ef4444;
-            --warning: #f59e0b;
-        }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
-            font-family: 'Outfit', 'Inter', 'Noto Sans Devanagari', 'Noto Sans Telugu', sans-serif;
-            background: radial-gradient(circle at top center, #131d33 0%, #0b0f19 80%);
-            color: var(--text-main);
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            padding: 2rem 1rem;
-        }
-        .container {
-            width: 100%;
-            max-width: 860px;
-            display: flex;
-            flex-direction: column;
-            gap: 1.5rem;
-        }
-        header {
-            text-align: center;
-            margin-bottom: 0.5rem;
-        }
-        header h1 {
-            font-size: 2.2rem;
-            font-weight: 700;
-            background: linear-gradient(135deg, #10b981 0%, #60a5fa 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            margin-bottom: 0.4rem;
-        }
-        header p {
-            color: var(--text-muted);
-            font-size: 0.95rem;
-        }
-        .card {
-            background: var(--bg-card);
-            border: 1px solid var(--border-card);
-            border-radius: 16px;
-            padding: 1.5rem;
-            backdrop-filter: blur(16px);
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
-        }
-        .controls-row {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 1rem;
-        }
-        @media (max-width: 640px) {
-            .controls-row { grid-template-columns: 1fr; }
-        }
-        label {
-            display: block;
-            font-size: 0.85rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: var(--text-muted);
-            margin-bottom: 0.5rem;
-        }
-        input, select, textarea {
-            width: 100%;
-            padding: 0.75rem 1rem;
-            background: rgba(15, 23, 42, 0.7);
-            border: 1px solid var(--border-card);
-            border-radius: 10px;
-            color: var(--text-main);
-            font-family: inherit;
-            font-size: 0.95rem;
-            transition: all 0.2s ease;
-        }
-        input:focus, select:focus, textarea:focus {
-            outline: none;
-            border-color: var(--primary);
-            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
-        }
-        .mic-section {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            padding: 2.5rem 1rem;
-            text-align: center;
-            position: relative;
-        }
-        .mic-btn {
-            width: 110px;
-            height: 110px;
-            border-radius: 50%;
-            border: none;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 2.4rem;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            position: relative;
-            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-            box-shadow: 0 0 24px rgba(16, 185, 129, 0.4);
-            color: white;
-        }
-        .mic-btn:hover {
-            transform: scale(1.06);
-            box-shadow: 0 0 36px rgba(16, 185, 129, 0.6);
-        }
-        .mic-btn.listening {
-            background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
-            box-shadow: 0 0 36px rgba(239, 68, 68, 0.8);
-            animation: pulse-ring 1.5s infinite;
-        }
-        @keyframes pulse-ring {
-            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
-            70% { transform: scale(1.08); box-shadow: 0 0 0 20px rgba(239, 68, 68, 0); }
-            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
-        }
-        .status-badge {
-            margin-top: 1.2rem;
-            padding: 0.4rem 1.2rem;
-            border-radius: 9999px;
-            font-size: 0.9rem;
-            font-weight: 600;
-            background: rgba(255, 255, 255, 0.05);
-            border: 1px solid var(--border-card);
-            letter-spacing: 0.04em;
-        }
-        .status-listening { color: #f87171; border-color: rgba(239, 68, 68, 0.4); }
-        .status-uploading, .status-transcribing, .status-processing { color: #60a5fa; border-color: rgba(59, 130, 246, 0.4); }
-        .status-speaking { color: #34d399; border-color: rgba(16, 185, 129, 0.4); }
-        .status-error { color: #fb7185; border-color: rgba(244, 63, 94, 0.4); }
-        .dialogue-box {
-            display: flex;
-            flex-direction: column;
-            gap: 1rem;
-        }
-        .response-panel {
-            background: rgba(16, 185, 129, 0.08);
-            border: 1px solid rgba(16, 185, 129, 0.2);
-            border-radius: 12px;
-            padding: 1.2rem;
-        }
-        .response-title {
-            font-size: 0.85rem;
-            font-weight: 600;
-            color: #34d399;
-            margin-bottom: 0.4rem;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-        }
-        .response-content {
-            font-size: 1.1rem;
-            line-height: 1.5;
-            color: #f1f5f9;
-        }
-        .actions-bar {
-            display: flex;
-            gap: 0.75rem;
-            flex-wrap: wrap;
-            margin-top: 0.75rem;
-        }
-        .btn {
-            padding: 0.6rem 1.2rem;
-            border-radius: 8px;
-            border: none;
-            font-weight: 600;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            gap: 0.4rem;
-            font-size: 0.9rem;
-            transition: all 0.2s ease;
-        }
-        .btn-primary { background: var(--primary); color: #022c22; }
-        .btn-primary:hover { background: var(--primary-hover); }
-        .btn-secondary { background: rgba(255, 255, 255, 0.08); color: white; border: 1px solid var(--border-card); }
-        .btn-secondary:hover { background: rgba(255, 255, 255, 0.14); }
-        .btn-confirm { background: #10b981; color: white; }
-        .btn-reject { background: #ef4444; color: white; }
-        .fallback-divider {
-            text-align: center;
-            position: relative;
-            margin: 0.5rem 0;
-            color: var(--text-muted);
-            font-size: 0.8rem;
-        }
-        .fallback-divider::before, .fallback-divider::after {
-            content: '';
-            position: absolute;
-            top: 50%;
-            width: 42%;
-            height: 1px;
-            background: var(--border-card);
-        }
-        .fallback-divider::before { left: 0; }
-        .fallback-divider::after { right: 0; }
-        .typed-input-group {
-            display: flex;
-            gap: 0.5rem;
-        }
-        .info-pill {
-            display: inline-block;
-            padding: 0.2rem 0.6rem;
-            border-radius: 6px;
-            font-size: 0.75rem;
-            background: rgba(255, 255, 255, 0.06);
-            color: var(--text-muted);
-        }
-    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;600&family=Noto+Sans+Telugu:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/styles.css">
 </head>
-<body>
-    <div class="container">
+<body class="voice-page">
+    <main class="container">
         <header>
-            <h1>Yojana Saathi</h1>
-            <p>Multilingual Voice & Audio Interface • English | हिन्दी | తెలుగు</p>
+            <a href="/" id="voice-back" class="voice-back">Back to Yojana Saathi</a>
+            <h1>Voice workspace</h1>
+            <p>Record a message or type a reply in English, Hindi or Telugu.</p>
         </header>
 
         <!-- Case & Language Selector -->
         <div class="card">
             <div class="controls-row">
                 <div>
-                    <label for="case-id">Case Identifier</label>
-                    <input type="text" id="case-id" placeholder="e.g. CASE-ABC12345" value="CASE-VOICE-DEMO">
+                    <label for="case-id">Case ID</label>
+                    <input type="text" id="case-id" placeholder="CASE-…">
                 </div>
                 <div>
-                    <label for="lang-select">Spoken Language</label>
+                    <label for="voice-case-key">Access key</label>
+                    <input type="password" id="voice-case-key" autocomplete="off" placeholder="For a new browser">
+                </div>
+                <div>
+                    <label for="lang-select">Spoken language</label>
                     <select id="lang-select">
-                        <option value="en" selected>English (India / Global)</option>
+                        <option value="en" selected>English</option>
                         <option value="hi">हिन्दी (Hindi)</option>
                         <option value="te">తెలుగు (Telugu)</option>
                     </select>
@@ -270,22 +55,21 @@ VOICE_UI_HTML = """<!DOCTYPE html>
         <!-- Voice Interaction Hub -->
         <div class="card">
             <div class="mic-section">
-                <button id="mic-btn" class="mic-btn" title="Click to start/stop speaking">
-                    <span id="mic-icon">🎙️</span>
+                <button id="mic-btn" class="mic-btn" type="button" aria-label="Start voice recording">
+                    <span class="mic-mark" aria-hidden="true"></span>
+                    <span id="voice-record-label">Record</span>
                 </button>
-                <div id="status-badge" class="status-badge">Ready (Click Mic to Speak)</div>
-                <div style="margin-top: 0.6rem;">
-                    <span id="tts-voice-indicator" class="info-pill">TTS: Browser SpeechSynthesis</span>
-                </div>
+                <span id="status-badge" class="status-badge" role="status">Ready</span>
+                <span id="tts-voice-indicator" class="info-pill"></span>
             </div>
 
             <!-- Dialogue & Transcript Box -->
             <div class="dialogue-box">
                 <div>
-                    <label for="transcript-box">Recognized Speech (Review / Edit)</label>
-                    <textarea id="transcript-box" rows="2" placeholder="Your spoken words will appear here. You can also edit before submitting..."></textarea>
-                    <div class="actions-bar" style="justify-content: flex-end;">
-                        <button id="submit-transcript-btn" class="btn btn-secondary">Submit Edited Text</button>
+                    <label for="transcript-box">Transcript</label>
+                    <textarea id="transcript-box" rows="2" placeholder="Review and edit your transcript"></textarea>
+                    <div class="actions-bar">
+                        <button id="submit-transcript-btn" class="btn btn-secondary">Send transcript</button>
                         <button id="clear-btn" class="btn btn-secondary">Clear</button>
                     </div>
                 </div>
@@ -293,25 +77,25 @@ VOICE_UI_HTML = """<!DOCTYPE html>
                 <!-- Spoken Response Display -->
                 <div id="response-panel" class="response-panel" style="display: none;">
                     <div class="response-title">
-                        <span>Agent Response (Spoken via TTS)</span>
-                        <button id="replay-btn" class="btn btn-secondary" style="padding: 0.2rem 0.6rem; font-size: 0.75rem;">🔊 Replay Audio</button>
+                        <span>Saathi’s response</span>
+                        <button id="replay-btn" class="btn btn-secondary">Replay audio</button>
                     </div>
                     <div id="response-content" class="response-content"></div>
                     <div id="confirmation-buttons" class="actions-bar" style="display: none; margin-top: 1rem;">
-                        <button id="voice-confirm-btn" class="btn btn-confirm">✓ Confirm Details</button>
-                        <button id="voice-reject-btn" class="btn btn-reject">✕ Reject / Correct</button>
+                        <button id="voice-confirm-btn" class="btn btn-confirm">Confirm Details</button>
+                        <button id="voice-reject-btn" class="btn btn-reject">Reject / Correct</button>
                     </div>
                 </div>
             </div>
 
             <!-- Fallback Typed Input -->
-            <div class="fallback-divider">ALWAYS AVAILABLE TYPED FALLBACK</div>
+            <label class="fallback-divider" for="typed-input">Or type a message</label>
             <div class="typed-input-group">
-                <input type="text" id="typed-input" placeholder="Type your answer or statement here...">
+                <input type="text" id="typed-input" placeholder="Type your message">
                 <button id="typed-send-btn" class="btn btn-primary">Send</button>
             </div>
         </div>
-    </div>
+    </main>
 
     <script>
         // State Machine
@@ -338,6 +122,27 @@ VOICE_UI_HTML = """<!DOCTYPE html>
         const responseContent = document.getElementById('response-content');
         const langSelect = document.getElementById('lang-select');
         const caseInput = document.getElementById('case-id');
+        const caseKeyInput = document.getElementById('voice-case-key');
+        const pageParams = new URLSearchParams(window.location.search);
+        caseInput.value = pageParams.get('case_id') || '';
+        const preferredLanguage = pageParams.get('lang');
+        if (['en', 'hi', 'te'].includes(preferredLanguage)) langSelect.value = preferredLanguage;
+        document.getElementById('voice-back').href = '/' + (pageParams.size ? '?' + pageParams.toString() : '');
+        let reviewedProposal = null;
+
+        function caseHeaders(json = false) {
+            const headers = json ? { 'Content-Type': 'application/json' } : {};
+            const key = caseKeyInput.value.trim();
+            if (key) headers.Authorization = 'Bearer ' + key;
+            return headers;
+        }
+
+        function displayProposal(caseId, data) {
+            reviewedProposal = data.confirmation_required && data.confirmation_id
+                ? { caseId, confirmation_id: data.confirmation_id, expected_version: data.profile_version }
+                : null;
+            confirmationBtns.style.display = reviewedProposal ? 'flex' : 'none';
+        }
         const replayBtn = document.getElementById('replay-btn');
         const confirmationBtns = document.getElementById('confirmation-buttons');
         const voiceConfirmBtn = document.getElementById('voice-confirm-btn');
@@ -352,11 +157,10 @@ VOICE_UI_HTML = """<!DOCTYPE html>
             currentState = state;
             statusBadge.className = 'status-badge status-' + state.toLowerCase();
             statusBadge.innerText = message || state;
-            if (state === AppState.LISTENING) {
-                micBtn.classList.add('listening');
-            } else {
-                micBtn.classList.remove('listening');
-            }
+            const isListening = state === AppState.LISTENING;
+            micBtn.classList.toggle('listening', isListening);
+            micBtn.setAttribute('aria-label', isListening ? 'Stop voice recording' : 'Start voice recording');
+            document.getElementById('voice-record-label').textContent = isListening ? 'Stop' : 'Record';
         }
 
         // Initialize SpeechSynthesis Voices
@@ -457,7 +261,11 @@ VOICE_UI_HTML = """<!DOCTYPE html>
 
         // Audio Upload to Backend
         async function uploadAudio(audioBlob) {
-            const caseId = caseInput.value.trim() || 'CASE-VOICE-DEMO';
+            const caseId = caseInput.value.trim();
+            if (!caseId) {
+                setStatus(AppState.ERROR, 'Enter your case ID.');
+                return;
+            }
             const lang = langSelect.value;
             const turnId = 'turn-' + Math.random().toString(36).substring(2, 10);
 
@@ -471,6 +279,7 @@ VOICE_UI_HTML = """<!DOCTYPE html>
             try {
                 const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}/voice`, {
                     method: 'POST',
+                    headers: caseHeaders(),
                     body: formData
                 });
 
@@ -480,14 +289,14 @@ VOICE_UI_HTML = """<!DOCTYPE html>
                 }
 
                 const data = await res.json();
-                handleVoiceResponse(data);
+                handleVoiceResponse(caseId, data);
             } catch (err) {
                 console.error(err);
                 setStatus(AppState.ERROR, 'Error: ' + err.message);
             }
         }
 
-        function handleVoiceResponse(data) {
+        function handleVoiceResponse(caseId, data) {
             transcriptBox.value = data.transcript || '';
             responsePanel.style.display = 'block';
             responseContent.innerText = data.response_text || '(No response text)';
@@ -495,11 +304,7 @@ VOICE_UI_HTML = """<!DOCTYPE html>
             lastSpokenText = data.response_text;
             lastSpokenLang = data.response_language || langSelect.value;
 
-            if (data.confirmation_required) {
-                confirmationBtns.style.display = 'flex';
-            } else {
-                confirmationBtns.style.display = 'none';
-            }
+            displayProposal(caseId, data);
 
             if (data.tts_available && data.response_text) {
                 speakResponse(data.response_text, lastSpokenLang);
@@ -515,16 +320,21 @@ VOICE_UI_HTML = """<!DOCTYPE html>
         // Confirmation Actions
         async function sendConfirmation(decision) {
             const caseId = caseInput.value.trim();
+            if (!reviewedProposal || reviewedProposal.caseId !== caseId) return;
+            const { confirmation_id, expected_version } = reviewedProposal;
             const endpoint = decision ? `/api/cases/${encodeURIComponent(caseId)}/profile/confirm` : `/api/cases/${encodeURIComponent(caseId)}/profile/reject`;
             try {
                 const res = await fetch(endpoint, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({})
+                    headers: caseHeaders(true),
+                    body: JSON.stringify({ confirmation_id, expected_version })
                 });
                 const resData = await res.json();
-                confirmationBtns.style.display = 'none';
-                responseContent.innerText = decision ? '✓ Confirmed and applied to profile.' : '✕ Proposed changes rejected.';
+                if (!res.ok) throw new Error(resData.detail || 'Profile review failed');
+                displayProposal(caseId, {});
+                responseContent.innerText = decision ? 'Confirmed and applied to profile.' : 'Proposed changes rejected.';
+                const followUp = resData.agent_question?.question || resData.agent_message;
+                if (followUp) responseContent.innerText += ' ' + followUp;
                 speakResponse(responseContent.innerText, langSelect.value);
             } catch (err) {
                 alert('Confirmation action failed: ' + err.message);
@@ -542,19 +352,21 @@ VOICE_UI_HTML = """<!DOCTYPE html>
             try {
                 const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}/messages`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: caseHeaders(true),
                     body: JSON.stringify({ message: text.trim() })
                 });
                 const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || 'Message failed');
                 responsePanel.style.display = 'block';
                 responseContent.innerText = data.message || 'Message processed.';
                 lastSpokenText = data.message;
                 lastSpokenLang = langSelect.value;
 
-                if (data.confirmation_required) {
-                    confirmationBtns.style.display = 'flex';
-                } else {
-                    confirmationBtns.style.display = 'none';
+                displayProposal(caseId, data);
+                if (reviewedProposal) {
+                    responseContent.innerText += '\\n' + data.changes.map(change =>
+                        change.field + ': ' + (change.previous ?? 'Unknown') + ' → ' + change.proposed
+                    ).join('\\n');
                 }
                 speakResponse(data.message, langSelect.value);
             } catch (err) {

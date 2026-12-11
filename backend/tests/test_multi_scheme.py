@@ -825,11 +825,15 @@ def test_fastapi_multi_scheme_endpoints(api_client, db_session):
     case_id = create_res.json()["case_id"]
 
     # 2. Stage and confirm a profile
-    api_client.post(
+    proposal = api_client.post(
         f"/api/cases/{case_id}/messages",
         json={"message": "I am a 35 year old male farmer residing in Telangana with 3 acres land."},
+    ).json()
+    confirmed = api_client.post(
+        f"/api/cases/{case_id}/profile/confirm",
+        json={"confirmation_id": proposal["confirmation_id"], "expected_version": proposal["profile_version"]},
     )
-    api_client.post(f"/api/cases/{case_id}/profile/confirm", json={})
+    assert confirmed.status_code == 200
 
     # 3. Evaluate schemes
     eval_res = api_client.post(f"/api/cases/{case_id}/schemes/evaluate")

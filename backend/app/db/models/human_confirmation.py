@@ -7,7 +7,7 @@ Safeguards that unconfirmed Gemini proposals never leak into the authoritative p
 
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.db.base import Base
@@ -16,6 +16,10 @@ from backend.app.db.base import Base
 class HumanConfirmation(Base):
     """Human/CSC confirmation requests and their resolution state."""
     __tablename__ = "human_confirmations"
+    __table_args__ = (Index(
+        "uq_human_confirmations_pending_case", "case_id", unique=True,
+        postgresql_where=text("status = 'PENDING'"),
+    ),)
 
     id: Mapped[str] = mapped_column(
         String(64), primary_key=True

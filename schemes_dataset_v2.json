@@ -644,7 +644,7 @@
   },
   {
     "scheme_id": "sukanya_samriddhi_001",
-    "schema_version": "2.0",
+    "schema_version": "2.1",
     "niche": "women",
     "title_en": "Sukanya Samriddhi Yojana (SSY)",
     "title_hi": "सुकन्या समृद्धि योजना",
@@ -681,6 +681,11 @@
           "field": "girl_child_age",
           "op": "lte",
           "value": 10
+        },
+        {
+          "field": "guardian_relationship",
+          "op": "in",
+          "value": ["parent", "mother", "father", "legal_guardian", "legal guardian"]
         },
         {
           "field": "existing_ssy_accounts_count",

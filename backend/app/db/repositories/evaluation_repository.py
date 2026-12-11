@@ -22,6 +22,7 @@ class SchemeEvaluationRepository:
         reasons: Dict[str, Any],
         application_id: Optional[str] = None,
         rules_version: str = "2.0",
+        *, commit: bool = True,
     ) -> SchemeEvaluation:
         evaluation = SchemeEvaluation(
             case_id=case_id,
@@ -34,8 +35,9 @@ class SchemeEvaluationRepository:
             is_stale=False,
         )
         db.add(evaluation)
-        db.commit()
-        db.refresh(evaluation)
+        if commit:
+            db.commit()
+            db.refresh(evaluation)
         return evaluation
 
     @staticmethod
@@ -52,7 +54,7 @@ class SchemeEvaluationRepository:
         return SchemeEvaluationRepository.list_for_case(db, case_id, include_stale=False)
 
     @staticmethod
-    def mark_evaluations_stale(db: Session, case_id: str) -> int:
+    def mark_evaluations_stale(db: Session, case_id: str, *, commit: bool = True) -> int:
         """
         Marks all current evaluations for a case as stale when the confirmed profile changes.
         """
@@ -61,5 +63,6 @@ class SchemeEvaluationRepository:
             .filter(SchemeEvaluation.case_id == case_id, SchemeEvaluation.is_stale == False)  # noqa: E712
             .update({"is_stale": True})
         )
-        db.commit()
+        if commit:
+            db.commit()
         return count

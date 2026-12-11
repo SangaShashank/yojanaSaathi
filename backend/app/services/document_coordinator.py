@@ -26,7 +26,11 @@ from backend.app.db.repositories.document_repository import (
 from backend.app.db.repositories.event_repository import EventRepository
 from backend.app.db.repositories.application_repository import ApplicationRepository
 from backend.app.integrations.storage import StorageAdapter
-from backend.app.profile.coordinator import ProfileCoordinator
+from backend.app.db.repositories.case_repository import CaseRepository
+from backend.app.db.repositories.confirmation_repository import ConfirmationRepository
+from backend.app.db.services.profile_persistence import apply_reviewed_patch
+from backend.app.profile.confirmation import ConfirmationManager
+from backend.app.profile.patcher import ProfilePatcher
 from backend.app.schemas.document import (
     ApplicationDocumentChecklistItem,
     ApplicationReadiness,
@@ -38,7 +42,9 @@ from backend.app.schemas.document import (
     DocumentUploadResponse,
     ReadinessStatus,
 )
-from backend.app.services.discrepancy_engine import DiscrepancyEngine
+from backend.app.services.discrepancy_engine import (
+    DiscrepancyEngine, verification_fields_missing, verification_value,
+)
 from backend.app.services.document_processor import DocumentProcessor
 from backend.app.services.document_requirements import (
     DOCUMENT_VERIFICATION_FIELDS_MAP,
@@ -107,6 +113,20 @@ class DocumentCoordinator:
                         return disc, d
         return None, None
 
+    @staticmethod
+    def _case_application(db: Session, state: AgentState, application_id: str):
+        application = ApplicationRepository.get_application(db, application_id)
+        if not application or application.case_id != state.case_id:
+            raise ValueError("Application not found in this case.")
+        return application
+
+    def _requirement_for_type(self, state, application_id, document_type, requirement_id, db):
+        checklist = self.get_application_checklist(state, application_id, db)
+        match = next((item for item in checklist if item.document_type == document_type), None)
+        if requirement_id and (not match or match.requirement_id != requirement_id):
+            raise ValueError("The selected requirement does not match the document type for this application.")
+        return match.requirement_id if match else None
+
     def get_application_checklist(
         self,
         state: AgentState,
@@ -125,10 +145,8 @@ class DocumentCoordinator:
                     scheme_id = s_id
                     break
 
-        if not scheme_id and db:
-            app_record = ApplicationRepository.get_application(db, application_id)
-            if app_record:
-                scheme_id = app_record.scheme_id
+        if db:
+            scheme_id = self._case_application(db, state, application_id).scheme_id
 
         if not scheme_id:
             scheme_id = state.active_scheme_id or "unknown_scheme"
@@ -146,7 +164,7 @@ class DocumentCoordinator:
                 linked_docs = [d for d in app_docs if isinstance(d, dict) and d.get("application_id") == application_id]
 
 
-        return generate_application_checklist(application_id, scheme_id, linked_docs, db)
+        return generate_application_checklist(application_id, scheme_id, linked_docs, db, profile=state.profile)
 
     def upload_document(
         self,
@@ -162,6 +180,8 @@ class DocumentCoordinator:
         """
         Validates, stores, deduplicates, and registers an uploaded document for an application.
         """
+        requirement_id = self._requirement_for_type(state, application_id, document_type, requirement_id, db)
+
         # 1. Validate file
         is_valid, err_msg, detected_mime = self.storage.validate_file_upload(
             filename=filename, content=file_bytes, mime_type=mime_type
@@ -173,7 +193,7 @@ class DocumentCoordinator:
         sha256_hash = self.storage.compute_sha256(file_bytes)
 
         if db:
-            existing = DocumentRepository.find_by_hash(db, application_id, sha256_hash)
+            existing = DocumentRepository.find_by_hash(db, application_id, sha256_hash, document_type)
             if existing:
                 return DocumentUploadResponse(
                     document_id=existing.id,
@@ -190,7 +210,9 @@ class DocumentCoordinator:
                 )
         else:
             app_docs = self._get_app_docs_from_state(state, application_id)
-            existing = next((d for d in app_docs if d.get("sha256_hash") == sha256_hash), None)
+            existing = next((
+                d for d in app_docs if d.get("sha256_hash") == sha256_hash and d.get("document_type") == document_type
+            ), None)
             if existing:
                 return DocumentUploadResponse(
                     document_id=existing["id"],
@@ -210,13 +232,6 @@ class DocumentCoordinator:
         storage_ref = self.storage.save_file(
             filename=filename, content=file_bytes, subfolder=application_id
         )
-
-        # 4. Determine requirement_id if not provided
-        if not requirement_id:
-            checklist = self.get_application_checklist(state, application_id, db)
-            match = next((c for c in checklist if c.document_type == document_type), None)
-            if match:
-                requirement_id = match.requirement_id
 
         # 5. Persist document record
         if db:
@@ -326,8 +341,9 @@ class DocumentCoordinator:
 
         if db:
             doc = DocumentRepository.get_document(db, document_id)
-            if not doc:
-                raise ValueError(f"Document '{document_id}' not found.")
+            if not doc or doc.application_id != application_id:
+                raise ValueError("Document not found in this application.")
+            self._case_application(db, state, application_id)
             file_ref = doc.file_reference
             doc_type = doc.document_type
             mime = doc.mime_type
@@ -335,8 +351,8 @@ class DocumentCoordinator:
             req_id = doc.requirement_id
         else:
             doc = self._find_doc_in_state(state, document_id)
-            if not doc:
-                raise ValueError(f"Document '{document_id}' not found in state.")
+            if not doc or doc.get("application_id") != application_id:
+                raise ValueError("Document not found in this application.")
             file_ref = doc.get("file_reference")
             doc_type = doc.get("document_type")
             mime = doc.get("mime_type")
@@ -371,7 +387,7 @@ class DocumentCoordinator:
             )
         elif sha256_hash:
             if db:
-                prev_doc = DocumentRepository.find_processed_by_hash(db, sha256_hash)
+                prev_doc = DocumentRepository.find_processed_by_hash(db, state.case_id, sha256_hash, doc_type)
                 if prev_doc and prev_doc.id != document_id and prev_doc.extracted_data:
                     reused_extraction = DocumentExtractionResult(
                         document_type=doc_type,
@@ -388,6 +404,7 @@ class DocumentCoordinator:
                         isinstance(app_d, dict)
                         and app_d.get("id") != document_id
                         and app_d.get("sha256_hash") == sha256_hash
+                        and app_d.get("document_type") == doc_type
                         and app_d.get("extraction_status") == "SUCCESS"
                         and app_d.get("extracted_data")
                     ):
@@ -428,7 +445,7 @@ class DocumentCoordinator:
             )
 
         # 4. Determine resulting statuses
-        if extraction.extraction_status in ("FAILED", "UNREADABLE", "PROCESSING_LIMIT_EXCEEDED"):
+        if extraction.extraction_status != "SUCCESS":
             doc_status = "INVALID"
             v_status = "NOT_VERIFIED"
             req_status = DocumentRequirementStatus.INVALID.value
@@ -436,6 +453,10 @@ class DocumentCoordinator:
             doc_status = "MISMATCH"
             v_status = "MISMATCH"
             req_status = DocumentRequirementStatus.MISMATCH.value
+        elif verification_fields_missing(v_fields, profile_data, extraction.fields):
+            doc_status = "NEEDS_REVIEW"
+            v_status = "NOT_VERIFIED"
+            req_status = DocumentRequirementStatus.UPLOADED.value
         else:
             doc_status = "VERIFIED"
             v_status = "VERIFIED"
@@ -459,17 +480,26 @@ class DocumentCoordinator:
                     status=req_status,
                     document_id=document_id,
                 )
+            previous = DocumentDiscrepancyRepository.list_by_document(db, document_id)
             for disc in discrepancies:
-                DocumentDiscrepancyRepository.create_discrepancy(
-                    db=db,
-                    document_id=document_id,
-                    application_id=application_id,
-                    field_name=disc.field_name,
-                    profile_value=disc.profile_value,
-                    document_value=disc.document_value,
-                    discrepancy_type=disc.discrepancy_type,
-                    status=disc.status,
-                )
+                same_review = next((
+                    saved for saved in previous
+                    if saved.status == "OPEN" and saved.field_name == disc.field_name
+                    and saved.profile_value == disc.profile_value and saved.document_value == disc.document_value
+                ), None)
+                if not same_review:
+                    DocumentDiscrepancyRepository.create_discrepancy(
+                        db=db, document_id=document_id, application_id=application_id,
+                        field_name=disc.field_name, profile_value=disc.profile_value,
+                        document_value=disc.document_value, discrepancy_type=disc.discrepancy_type,
+                        status=disc.status,
+                    )
+            for saved in previous:
+                if saved.status in {"OPEN", "ESCALATED"} and not any(
+                    disc.field_name == saved.field_name and disc.profile_value == saved.profile_value
+                    and disc.document_value == saved.document_value for disc in discrepancies
+                ):
+                    DocumentDiscrepancyRepository.resolve_discrepancy(db, saved.id, "SUPERSEDED")
 
             # Record events
             EventRepository.record_application_event(
@@ -528,89 +558,83 @@ class DocumentCoordinator:
           scheme evaluations, and reevaluates affected schemes.
         - ESCALATE: Escalated for CSC supervisor review.
         """
-        disc_obj = None
-        if db:
-            disc_obj = DocumentDiscrepancyRepository.get_discrepancy(db, discrepancy_id)
-            if not disc_obj:
-                raise ValueError(f"Discrepancy '{discrepancy_id}' not found.")
-            field_name = disc_obj.field_name
-            profile_val = disc_obj.profile_value
-            doc_val = disc_obj.document_value
-            app_id = disc_obj.application_id
-            doc_id = disc_obj.document_id
-        else:
-            # In-memory search
-            found, found_doc = self._find_discrepancy_in_state(state, discrepancy_id)
-            if not found:
-                raise ValueError(f"Discrepancy '{discrepancy_id}' not found in state.")
-            disc_obj = found
-            field_name = found["field_name"]
-            profile_val = found["profile_value"]
-            doc_val = found["document_value"]
-            app_id = found_doc.get("application_id") if found_doc else None
-            doc_id = found_doc.get("id") if found_doc else None
-
-        result_status = ""
-        profile_updated = False
-
-        if resolution == "KEEP_PROFILE":
-            result_status = DiscrepancyStatus.USER_CONFIRMED_PROFILE.value
-            if db:
-                DocumentDiscrepancyRepository.resolve_discrepancy(db, discrepancy_id, result_status)
-                # If no more open discrepancies on this document, mark it verified
-                open_discs = [d for d in DocumentDiscrepancyRepository.list_by_document(db, doc_id) if d.status == "OPEN"]
-                if not open_discs:
-                    DocumentRepository.update_document(db, doc_id, status="VERIFIED", verification_status="VERIFIED")
-                db.commit()
-            else:
-                disc_obj["status"] = result_status
-                if found_doc:
-                    open_discs = [d for d in found_doc.get("discrepancies", []) if d.get("status") == "OPEN"]
-                    if not open_discs:
-                        found_doc["status"] = "VERIFIED"
-                        found_doc["verification_status"] = "VERIFIED"
-
-        elif resolution == "USE_DOCUMENT":
-            result_status = DiscrepancyStatus.USER_CONFIRMED_DOCUMENT.value
-            if db:
-                DocumentDiscrepancyRepository.resolve_discrepancy(db, discrepancy_id, result_status)
-                # Mark document verified
-                open_discs = [d for d in DocumentDiscrepancyRepository.list_by_document(db, doc_id) if d.status == "OPEN" and d.id != discrepancy_id]
-                if not open_discs:
-                    DocumentRepository.update_document(db, doc_id, status="VERIFIED", verification_status="VERIFIED")
-                db.commit()
-            else:
-                disc_obj["status"] = result_status
-                if found_doc:
-                    open_discs = [d for d in found_doc.get("discrepancies", []) if d.get("status") == "OPEN"]
-                    if not open_discs:
-                        found_doc["status"] = "VERIFIED"
-                        found_doc["verification_status"] = "VERIFIED"
-
-            # Integrate through Phase 3 profile update & confirmation path!
-            coord = ProfileCoordinator()
-            patch_msg = f"Update {field_name} to {doc_val}"
-            # Apply profile update
-            state.profile[field_name] = doc_val
-            if field_name == "land_holding_acres":
-                state.profile["land_acres"] = doc_val
-            elif field_name == "land_acres":
-                state.profile["land_holding_acres"] = doc_val
-
-            # Invalidate stale scheme evaluations
-            state.invalidate_eligibility_if_stale()
-            profile_updated = True
-
-        elif resolution == "ESCALATE":
-            result_status = DiscrepancyStatus.ESCALATED.value
-            if db:
-                DocumentDiscrepancyRepository.resolve_discrepancy(db, discrepancy_id, result_status)
-                db.commit()
-            else:
-                disc_obj["status"] = result_status
-
-        else:
+        statuses = {
+            "KEEP_PROFILE": DiscrepancyStatus.USER_CONFIRMED_PROFILE.value,
+            "USE_DOCUMENT": DiscrepancyStatus.USER_CONFIRMED_DOCUMENT.value,
+            "ESCALATE": DiscrepancyStatus.ESCALATED.value,
+        }
+        if resolution not in statuses:
             raise ValueError(f"Unsupported resolution type '{resolution}'.")
+        result_status = statuses[resolution]
+        if db:
+            CaseRepository.lock_case(db, state.case_id)
+            discrepancy = DocumentDiscrepancyRepository.get_discrepancy(db, discrepancy_id)
+            if not discrepancy or discrepancy.status != "OPEN":
+                raise ValueError("This discrepancy is no longer open.")
+            document = DocumentRepository.get_document(db, discrepancy.document_id)
+            if not document or document.application_id != discrepancy.application_id:
+                raise ValueError("Discrepancy not found in this application.")
+            self._case_application(db, state, document.application_id)
+            field_name, doc_val = discrepancy.field_name, discrepancy.document_value
+            if (verification_value(state.profile, field_name) != discrepancy.profile_value
+                    or verification_value(document.extracted_data or {}, field_name) != doc_val):
+                raise ValueError("The profile or document changed. Reprocess the document before resolving the discrepancy.")
+        else:
+            discrepancy, document = self._find_discrepancy_in_state(state, discrepancy_id)
+            if not discrepancy or not document or discrepancy["status"] != "OPEN":
+                raise ValueError("This discrepancy is no longer open.")
+            field_name, doc_val = discrepancy["field_name"], discrepancy["document_value"]
+
+        profile_updated = resolution == "USE_DOCUMENT"
+        if profile_updated:
+            changes = {field_name: doc_val}
+            if field_name in {"land_acres", "land_holding_acres"}:
+                changes.update(land_acres=doc_val, land_holding_acres=doc_val)
+            patch = ProfilePatcher.create_patch(changes)
+            if field_name not in patch.changes:
+                raise ValueError("The document value cannot be used as a confirmed profile fact.")
+            confirmation = ConfirmationManager.create_pending_confirmation(state.profile, patch)
+            if db:
+                ConfirmationRepository.supersede_pending(db, state.case_id)
+                apply_reviewed_patch(db, state, confirmation)
+                EventRepository.record_agent_event(
+                    db=db, case_id=state.case_id, iteration=state.iteration, stage=state.stage,
+                    action="CONFIRM_PROFILE", reason_code="DOCUMENT_VALUE_CONFIRMED",
+                    state_fingerprint=state.get_fingerprint(),
+                    event_data={"discrepancy_id": discrepancy_id, "confirmed_fields": [field_name]},
+                    commit=False,
+                )
+            else:
+                ConfirmationManager.apply_confirmation(confirmation, state)
+                state.invalidate_eligibility_if_stale()
+
+        if db:
+            DocumentDiscrepancyRepository.resolve_discrepancy(db, discrepancy_id, result_status)
+            saved = DocumentDiscrepancyRepository.list_by_document(db, document.id)
+            remaining = any(d.status in {"OPEN", "ESCALATED"} for d in saved)
+            if not remaining:
+                missing = verification_fields_missing(
+                    DOCUMENT_VERIFICATION_FIELDS_MAP.get(document.document_type, ["name"]),
+                    state.profile, document.extracted_data or {},
+                )
+                verification = "NOT_VERIFIED" if missing else "VERIFIED"
+                document_status = "NEEDS_REVIEW" if missing else "VERIFIED"
+                DocumentRepository.update_document(db, document.id, status=document_status, verification_status=verification)
+                if document.requirement_id:
+                    ApplicationRequirementRepository.update_requirement(
+                        db, document.application_id, document.requirement_id,
+                        status="UPLOADED" if missing else "VERIFIED", document_id=document.id,
+                    )
+            db.commit()
+        else:
+            discrepancy["status"] = result_status
+            if not any(d["status"] in {"OPEN", "ESCALATED"} for d in document.get("discrepancies", [])):
+                missing = verification_fields_missing(
+                    DOCUMENT_VERIFICATION_FIELDS_MAP.get(document.get("document_type"), ["name"]),
+                    state.profile, document.get("extracted_data") or {},
+                )
+                document["verification_status"] = "NOT_VERIFIED" if missing else "VERIFIED"
+                document["status"] = "NEEDS_REVIEW" if missing else "VERIFIED"
 
         return {
             "discrepancy_id": discrepancy_id,
@@ -636,27 +660,19 @@ class DocumentCoordinator:
             src_doc = DocumentRepository.get_document(db, source_document_id)
             if not src_doc:
                 raise ValueError(f"Source document '{source_document_id}' not found.")
-            target_app = ApplicationRepository.get_application(db, target_application_id)
-            if not target_app:
-                raise ValueError(f"Target application '{target_application_id}' not found.")
+            self._case_application(db, state, src_doc.application_id)
+            self._case_application(db, state, target_application_id)
+            if src_doc.application_id == target_application_id:
+                raise ValueError("Select a different application for the shared document.")
 
-            # Create or update target requirement
             doc_type = src_doc.document_type
-            if not requirement_id:
-                checklist = self.get_application_checklist(state, target_application_id, db)
-                match = next((c for c in checklist if c.document_type == doc_type), None)
-                if match:
-                    requirement_id = match.requirement_id
-
-            if requirement_id:
-                ApplicationRequirementRepository.get_or_create_requirement(
-                    db=db,
-                    application_id=target_application_id,
-                    requirement_id=requirement_id,
-                    document_type=doc_type,
-                    status=src_doc.status,
-                    document_id=src_doc.id,
-                )
+            requirement_id = self._requirement_for_type(state, target_application_id, doc_type, requirement_id, db)
+            existing = DocumentRepository.find_by_hash(db, target_application_id, src_doc.sha256_hash, doc_type)
+            if src_doc.sha256_hash and existing:
+                return {
+                    "status": "LINKED", "source_document_id": source_document_id,
+                    "target_application_id": target_application_id, "shared_document_id": existing.id,
+                }
             # Create a shared document reference for target application
             shared_doc = DocumentRepository.create_document(
                 db=db,
@@ -673,6 +689,13 @@ class DocumentCoordinator:
                 verification_status=src_doc.verification_status,
                 extracted_data=src_doc.extracted_data,
             )
+            if requirement_id:
+                ApplicationRequirementRepository.get_or_create_requirement(
+                    db, target_application_id, requirement_id, doc_type, document_id=shared_doc.id,
+                )
+                ApplicationRequirementRepository.update_requirement(
+                    db, target_application_id, requirement_id, status=shared_doc.status, document_id=shared_doc.id,
+                )
             db.commit()
             return {
                 "status": "LINKED",
@@ -707,6 +730,8 @@ class DocumentCoordinator:
         state: AgentState,
         application_id: str,
         db: Optional[Session] = None,
+        *,
+        record_event: bool = True,
     ) -> ApplicationReadiness:
         """
         Computes deterministic readiness for an application track.
@@ -717,10 +742,8 @@ class DocumentCoordinator:
                 scheme_id = s_id
                 break
 
-        if not scheme_id and db:
-            app_record = ApplicationRepository.get_application(db, application_id)
-            if app_record:
-                scheme_id = app_record.scheme_id
+        if db:
+            scheme_id = self._case_application(db, state, application_id).scheme_id
 
         if not scheme_id:
             scheme_id = state.active_scheme_id or "unknown_scheme"
@@ -759,8 +782,7 @@ class DocumentCoordinator:
             discrepancies=discrepancies,
         )
 
-        # Record agent event if DB available
-        if db:
+        if db and record_event:
             EventRepository.record_agent_event(
                 db=db,
                 case_id=state.case_id,

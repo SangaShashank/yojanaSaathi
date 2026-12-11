@@ -51,6 +51,8 @@ class VoiceTurnResponse(BaseModel):
     tts_available: bool = Field(default=True, description="Whether browser TTS can be invoked")
     tts_locales: List[str] = Field(default_factory=list, description="Target browser voice locales for TTS")
     status: str = Field(default="SUCCESS", description="Turn status: SUCCESS, CONFIRMATION_REQUIRED, VOICE_TRANSCRIPTION_FAILED, etc.")
+    confirmation_id: Optional[str] = None
+    profile_version: int = 0
     confirmation_required: bool = Field(default=False, description="Whether human confirmation gate is active")
     changes: List[Dict[str, Any]] = Field(default_factory=list, description="Proposed profile changes if confirmation required")
     text_fallback_available: bool = Field(default=True, description="Always true: text fallback is permanently available")

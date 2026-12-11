@@ -226,9 +226,14 @@ Yojana Saathi features a persistent relational data layer built with **PostgreSQ
 Follow these exact steps to initialize and run the persistent backend:
 
 ### Step 1: Install Dependencies
+
+From the repository root, use Python 3.11 or newer in a virtual environment.
+
 ```bash
-pip install "sqlalchemy>=2.0.0" "psycopg[binary]>=3.1.0" "alembic>=1.13.0" "fastapi>=0.110.0" "uvicorn>=0.28.0" python-dotenv
+python -m pip install -r backend/requirements.txt
 ```
+
+The requirements include the API, database driver, AI provider SDKs, CLI demo, and Python tests. Install the Tesseract application and language data separately for scanned PDFs and images. Gemini and Groq need API keys for live provider calls.
 
 ### Step 2: Configure Environment Variables
 Copy `.env.example` to `.env` and fill in your real credentials:
@@ -268,6 +273,24 @@ python -m backend.scripts.seed
 ### Step 6: Start FastAPI Application Server
 ```bash
 uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+### Case access keys
+
+New cases issue an owner key and set a case-scoped browser cookie. Save the key with the case ID to reopen the case on another device. API clients can send the key as `Authorization: Bearer <key>`. The case owner can grant one operator a separate key and rotate or revoke it from the case controls. Use HTTPS for shared deployments.
+
+Existing cases require a key after the migration. A database administrator can issue one after verifying the case owner, then deliver the key privately. Issuing a replacement also revokes any earlier operator key.
+
+```bash
+python -m backend.scripts.case_admin issue-owner-key CASE_ID
+```
+
+Profile confirmation and rejection requests take the `confirmation_id` displayed to the user and its `expected_version`. The browser sends both when the user reviews the facts. A text or voice reply alone leaves a proposed change pending review.
+
+The status API records workflow progress. To record official approval, a trusted administrator must inspect the official evidence and record its reference and reviewer for a submitted application.
+
+```bash
+python -m backend.scripts.case_admin record-approval CASE_ID APPLICATION_ID --source PORTAL --reference OFFICIAL_REFERENCE --reviewed-by REVIEWER_ID
 ```
 
 ### Step 7: Verify Database Health Endpoint
@@ -398,10 +421,7 @@ Document (PDF or Image)
   ```powershell
   winget install UB-Mannheim.TesseractOCR
   ```
-- Python packages:
-  ```bash
-  pip install pytesseract pymupdf
-  ```
+- The Python OCR packages are included in `backend/requirements.txt`.
 - Configuration in `.env`:
   ```ini
   OCR_PROVIDER=tesseract

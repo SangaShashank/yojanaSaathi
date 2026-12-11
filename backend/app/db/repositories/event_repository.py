@@ -23,6 +23,7 @@ class EventRepository:
         state_fingerprint: str,
         selected_field: Optional[str] = None,
         event_data: Optional[Dict[str, Any]] = None,
+        *, commit: bool = True,
     ) -> AgentEvent:
         event = AgentEvent(
             case_id=case_id,
@@ -35,8 +36,9 @@ class EventRepository:
             event_data=event_data or {},
         )
         db.add(event)
-        db.commit()
-        db.refresh(event)
+        if commit:
+            db.commit()
+            db.refresh(event)
         return event
 
     @staticmethod
@@ -54,6 +56,7 @@ class EventRepository:
         application_id: str,
         event_type: str,
         event_data: Optional[Dict[str, Any]] = None,
+        *, commit: bool = True,
     ) -> ApplicationEvent:
         event = ApplicationEvent(
             application_id=application_id,
@@ -61,8 +64,9 @@ class EventRepository:
             event_data=event_data or {},
         )
         db.add(event)
-        db.commit()
-        db.refresh(event)
+        if commit:
+            db.commit()
+            db.refresh(event)
         return event
 
     @staticmethod

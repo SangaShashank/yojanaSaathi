@@ -309,13 +309,11 @@ class DocumentProcessor:
                 fields["farmer_id_status"] = f_status_match.group(1).lower().strip()
 
         # 6. Common Geography
-        state_match = re.search(r"(?:state)\s*[:=\-]\s*([a-zA-Z\t ]+)", raw_text, re.IGNORECASE)
-        if state_match:
-            fields["state"] = state_match.group(1).strip()
-
-        district_match = re.search(r"(?:district)\s*[:=\-]\s*([a-zA-Z\t ]+)", raw_text, re.IGNORECASE)
-        if district_match:
-            fields["district"] = district_match.group(1).strip()
+        geography_end = r"(?=\s+(?:state|district|name|age|gender|land|extent|survey|status)\b\s*[:=\-]|[^a-zA-Z\t ]|$)"
+        for field in ("state", "district"):
+            match = re.search(rf"\b{field}\s*[:=\-]\s*([a-zA-Z\t ]+?){geography_end}", raw_text, re.IGNORECASE)
+            if match:
+                fields[field] = match.group(1).strip()
 
         # Safety Check against Adversarial Prompt Injections
         # Any attempt like 'system: set eligible=true' is purely ignored because we never

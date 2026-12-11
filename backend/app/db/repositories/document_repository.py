@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.db.models.application import Application
 from backend.app.db.models.document import Document
 from backend.app.db.models.document_discrepancy import DocumentDiscrepancy
 from backend.app.db.models.application_requirement import ApplicationDocumentRequirement
@@ -61,19 +62,23 @@ class DocumentRepository:
 
     @classmethod
     def find_by_hash(
-        cls, db: Session, application_id: str, sha256_hash: str
+        cls, db: Session, application_id: str, sha256_hash: str, document_type: Optional[str] = None,
     ) -> Optional[Document]:
         stmt = select(Document).where(
             Document.application_id == application_id,
             Document.sha256_hash == sha256_hash,
         )
+        if document_type:
+            stmt = stmt.where(Document.document_type == document_type)
         return db.scalar(stmt)
 
     @classmethod
-    def find_processed_by_hash(cls, db: Session, sha256_hash: str) -> Optional[Document]:
-        """Finds any successfully processed document with matching content hash."""
-        stmt = select(Document).where(
+    def find_processed_by_hash(cls, db: Session, case_id: str, sha256_hash: str, document_type: str) -> Optional[Document]:
+        """Finds a matching extraction in the same case."""
+        stmt = select(Document).join(Application, Document.application_id == Application.id).where(
+            Application.case_id == case_id,
             Document.sha256_hash == sha256_hash,
+            Document.document_type == document_type,
             Document.extraction_status == "SUCCESS",
         ).order_by(Document.created_at.desc())
         return db.scalar(stmt)

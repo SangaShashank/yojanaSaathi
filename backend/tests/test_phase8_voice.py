@@ -26,6 +26,7 @@ from backend.app.agent.controller import AgentController
 from backend.app.agent.provider import DeterministicActionProvider
 from backend.app.agent.state import AgentState, StageEnum
 from backend.app.db.repositories.case_repository import CaseRepository
+from backend.app.case_access import key_digest, new_case_key
 from backend.app.db.repositories.confirmation_repository import ConfirmationRepository
 from backend.app.db.services.state_persistence import load_case, persist_agent_state
 from backend.app.db.session import SessionLocal
@@ -75,12 +76,15 @@ def api_client():
 
 
 @pytest.fixture
-def test_case(db_session):
+def test_case(db_session, api_client):
     """Creates a temporary test case in PostgreSQL."""
     case_id = f"CASE-VOICE-TEST-{uuid.uuid4().hex[:8].upper()}"
+    key = new_case_key()
+    api_client.headers["Authorization"] = f"Bearer {key}"
     case = CaseRepository.create_case(
         db=db_session,
         case_id=case_id,
+        owner_access_digest=key_digest(key),
         goal="Identify applicable welfare schemes and orchestrate readiness",
         candidate_schemes=["pm_kisan_001", "ts_rythu_bharosa_001"],
     )
@@ -322,7 +326,7 @@ def test_test_13_voice_and_typed_messages_share_same_agent_state(api_client, tes
     assert res1.status_code == 200
     assert res1.json()["confirmation_required"] is True
 
-    # Turn 2: Voice message confirming Turn 1
+    # Turn 2: An unbound voice reply keeps the typed proposal pending
     voice_service.stt_provider = MockSpeechToTextProvider(
         mock_transcript="yes, confirm"
     )
@@ -332,7 +336,14 @@ def test_test_13_voice_and_typed_messages_share_same_agent_state(api_client, tes
         data={"language": "en"},
     )
     assert res2.status_code == 200
-    assert res2.json()["status"] == "CONFIRMED"
+    assert res2.json()["status"] == "CONFIRMATION_REQUIRED"
+    proposal = res2.json()
+    assert proposal["confirmation_id"] == res1.json()["confirmation_id"]
+    review = api_client.post(
+        f"/api/cases/{test_case.id}/profile/confirm",
+        json={"confirmation_id": proposal["confirmation_id"], "expected_version": proposal["profile_version"]},
+    )
+    assert review.status_code == 200
 
     # Turn 3: Voice message proposing land holding
     voice_service.stt_provider = MockSpeechToTextProvider(
@@ -347,9 +358,10 @@ def test_test_13_voice_and_typed_messages_share_same_agent_state(api_client, tes
     assert res3.json()["confirmation_required"] is True
 
     # Turn 4: Typed confirmation of Turn 3
+    proposal = res3.json()
     res4 = api_client.post(
-        f"/api/cases/{test_case.id}/messages",
-        json={"message": "yes, confirm"},
+        f"/api/cases/{test_case.id}/profile/confirm",
+        json={"confirmation_id": proposal["confirmation_id"], "expected_version": proposal["profile_version"]},
     )
     assert res4.status_code == 200
 
