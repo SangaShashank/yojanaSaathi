@@ -421,9 +421,9 @@ input[type=checkbox] { accent-color: var(--primary); width: 16px; height: 16px; 
   .profile-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 590px) {
-  .header-inner { min-height: 56px; }
-  .header-right { width: 100%; margin: 0; justify-content: flex-start; }
-  .header-right .btn, .mode-switch-btn, .lang-select { font-size: .75rem; }
+  .header-inner { min-height: 56px; padding: .45rem .7rem; }
+  .header-right { width: 100%; margin: 0; gap: .25rem; justify-content: space-between; }
+  .header-right .btn, .mode-switch-btn, .lang-select { padding-inline: .35rem; font-size: .75rem; }
   .case-badge { margin-inline-start: auto; }
   .case-stage { display: none; }
   .landing-hero { min-height: 0; grid-template-columns: 1fr; }
@@ -454,13 +454,22 @@ input[type=checkbox] { accent-color: var(--primary); width: 16px; height: 16px; 
 .change-diff-row .field-name { font-size: .83rem; color: var(--muted); }
 .change-diff-row .revise, .skip-question { color: var(--primary); min-height: 42px; }
 .skip-question { padding-inline: .15rem; margin-top: .3rem; }
+.past-question { color: var(--muted); margin-inline-start: 2.7rem; font-weight: 600; }
+.chat-next strong { flex-basis: 100%; }
+.leave-scheme { margin-inline-start: auto; }
+.scheme-focus { display: flex; align-items: center; flex-wrap: wrap; padding: .5rem 1rem; background: #e4f4ea; color: var(--primary); font-weight: 600; }
 .chat-next { display: flex; flex-wrap: wrap; gap: .5rem; }
 .scheme-questions { margin-top: .65rem; }
 @media (max-width: 600px) {
   .chat-inline-confirm-card, .agent-question-card { margin-inline-start: 0; width: 100%; padding: .8rem; }
-  .chat-messages-container { max-height: 46dvh; padding: .75rem; }
+  .chat-messages-container { max-height: clamp(46dvh, var(--prompt-height, 46dvh), max(65dvh, 30rem)); padding: .75rem; }
+  .agent-quick-replies:has(:nth-child(5)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agent-question-card .btn-quick-reply { padding: .4rem; white-space: normal; overflow-wrap: anywhere; }
+  .agent-question-card .leave-scheme { padding-inline: .2rem; margin-inline-start: .7rem; }
+  .app-main:has(#view-chat.active) { padding-top: .7rem; }
+  .chat-input-bar .voice-actions:empty { display: none; }
   .chat-input-bar { padding: .75rem; }
-  .chat-textarea { font-size: 1rem; }
+  .chat-textarea { font-size: 1rem; min-height: 46px; height: 46px; }
   #view-chat .workspace-subtitle { display: none; }
   #view-chat .workspace-header { gap: .4rem; margin-bottom: .6rem; }
 }

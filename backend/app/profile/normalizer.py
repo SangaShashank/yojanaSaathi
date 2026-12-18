@@ -89,8 +89,8 @@ GENDER_MAP = {
 
 
 KNOWN_STATES.update({
-    "telengana": "Telangana", "telangna": "Telangana", "తెలంగాణ": "Telangana",
-    "तेलंगाना": "Telangana", "आंध्र प्रदेश": "Andhra Pradesh", "ఆంధ్ర ప్రదేశ్": "Andhra Pradesh",
+    "telengana": "Telangana", "telangna": "Telangana", "తెలంగాణ": "Telangana", "తెలంగాణలో": "Telangana", "తెలంగాణ నుంచి": "Telangana",
+    "तेलंगाना": "Telangana", "आंध्र प्रदेश": "Andhra Pradesh", "ఆంధ్ర ప్రదేశ్": "Andhra Pradesh", "ఆంధ్రప్రదేశ్": "Andhra Pradesh", "ఆంధ్రప్రదేశ్‌లో": "Andhra Pradesh",
     "tamilnadu": "Tamil Nadu", "orissa": "Odisha", "andaman and nicobar islands": "Andaman and Nicobar Islands",
     "chandigarh": "Chandigarh", "puducherry": "Puducherry", "lakshadweep": "Lakshadweep",
     "dadra and nagar haveli and daman and diu": "Dadra and Nagar Haveli and Daman and Diu",
@@ -111,13 +111,16 @@ OCCUPATION_MAP.update({
     **{word: word for word in ("driver", "tailor", "carpenter", "plumber", "electrician", "mason",
                                "vendor", "cook", "mechanic", "fisherman", "nurse", "cleaner", "maid")},
     "labour": "laborer", "labour work": "laborer", "coolie": "daily_wage_worker", "mazdoor": "laborer",
+    "i sew clothes": "tailor", "stitching clothes": "tailor", "i stitch clothes": "tailor",
+    "i work in a shop": "shop_worker", "i run a shop": "shopkeeper", "i have a shop": "shopkeeper",
+    "ghar ka kaam": "homemaker", "ghar ka kam": "homemaker", "i take care of the house": "homemaker",
     "i grow crops": "farmer", "i work on a farm": "agricultural_laborer",
     "i don't work": "unemployed", "no job": "unemployed", "self employed": "self_employed",
     "government job": "central_or_state_govt_employee", "govt employee": "central_or_state_govt_employee",
     "private job": "private_employee", "government employee": "central_or_state_govt_employee",
     "income tax payer": "income_tax_payer", "pensioner": "pensioner",
 })
-GENDER_MAP.update({"महिला": "female", "पुरुष": "male", "మహిళ": "female", "పురుషుడు": "male"})
+GENDER_MAP.update({"mahila": "female", "aurat": "female", "purush": "male", "महिला": "female", "पुरुष": "male", "మహిళ": "female", "పురుషుడు": "male"})
 BOOLEAN_FIELDS = {
     "is_bpl", "land_ownership", "active_cultivation_status", "cultivates_land",
     "mgnrega_or_eshram_or_pmjay_cardholder", "cultivates_notified_crop", "widow_status", "pregnancy_or_lactation_status",
@@ -152,7 +155,7 @@ CHOICES = {
     "crop_season": {"Kharif": "kharif", "Rabi": "rabi", "Other": "other"},
     "enrollment_type": {"Yes": "voluntary", "No": "compulsory"},
     "marriage_status": {"Upcoming": "pending", "Recently married": "recently_completed",
-                        "Married earlier": "married", "No plans": "unmarried", "Widowed": "widowed", "Divorced": "divorced"},
+                        "Married earlier": "married", "Unmarried": "unmarried", "Widowed": "widowed", "Divorced": "divorced"},
     "delivery_location_type": {"Government hospital or PHC": "government_hospital_or_phc",
                                "Private hospital": "private_hospital", "Home": "home", "Other": "other"},
 }
@@ -161,12 +164,16 @@ SYNONYMS = {
     "residence_type": {"city": "urban", "town": "urban", "gaon": "rural", "गाँव": "rural", "గ్రామం": "rural"},
     "community": {"scheduled caste": "sc", "scheduled tribe": "st", "obc": "bc", "sc/st": "sc_st"},
     "category": {"senior citizen": "senior_citizen_57_plus", "widowed": "widow"},
-    "occupation_type": {"owner": "landowner", "tenant": "tenant_farmer", "land owner": "landowner"},
-    "land_or_tenancy_status": {"land owner": "landowner"},
-    "guardian_relationship": {"mother": "mother", "father": "father", "mom": "mother", "dad": "father"},
+    "occupation_type": {"owner": "landowner", "tenant": "tenant_farmer", "land owner": "landowner",
+                        "i own the land and farm it myself": "landowning_farmer",
+                        "i own and farm my land": "landowning_farmer", "i rent the land": "tenant_farmer"},
+    "land_or_tenancy_status": {"land owner": "landowner", "i own it": "landowner", "i own the land": "landowner",
+                                "i rent it": "tenant_farmer", "i rent the land": "tenant_farmer",
+                                "tenant farmer": "tenant_farmer", "i share the crop": "sharecropper"},
+    "guardian_relationship": {"mother": "mother", "father": "father", "mom": "mother", "dad": "father", "माँ": "mother", "पिता": "father", "తల్లి": "mother", "తండ్రి": "father"},
     "farmer_id_status": {"active": "registered", "unregistered": "not_registered"},
     "land_verification_source": {"bhu bharati": "bhu_bharati_portal", "bhu bharathi": "bhu_bharati_portal"},
-    "marriage_status": {"single": "unmarried", "widow": "widowed", "not married": "unmarried",
+    "marriage_status": {"no plans": "unmarried", "single": "unmarried", "widow": "widowed", "not married": "unmarried",
                         "just married": "recently_completed", "getting married": "pending", "separated": "separated"},
     "delivery_location_type": {"government": "government_hospital_or_phc", "govt hospital": "government_hospital_or_phc",
                                "government hospital": "government_hospital_or_phc", "phc": "government_hospital_or_phc",
@@ -257,7 +264,7 @@ def normalize_income(val: Any) -> Tuple[Optional[float], bool]:
         return None, True
     s = re.sub(rf"(?:{MONTHLY}|{ANNUAL})(?!\w)", " ", s)
     s = re.sub(r"₹|\brs\.?|\binr|rupees?|रुपये|రూపాయలు|/-$", " ", s)
-    s = re.sub(r"^(?:(?:my|our|i|we|family|income|salary|is|earn|earning|make|of|get|actual|total|about)\s+)+", "", s.strip())
+    s = re.sub(r"^(?:(?:my|our|i|we|family|income|salary|is|earns?|earning|makes?|of|get|actual|total|about)\s+)+", "", s.strip())
     amount = number(s.strip())
     if amount is None or (0 < amount <= 20 and not (monthly or yearly or re.search(r"₹|rupees?|rs\.?", clean_text(val)))):
         return None, True
@@ -289,14 +296,17 @@ def normalize_land_acres(val: Any) -> Tuple[Optional[float], bool]:
 def normalize_age(val):
     if val is None:
         return None, False
-    s = re.sub(r"^(?:(?:my )?age(?: is|:)?|i am|i'm|im|aged|मेरी उम्र|నా వయస్సు)\s*", "", clean_text(val))
-    s = re.sub(r"\s*(?:years?|yrs?|yo|y/o|saal|साल|वर्ष|ఏళ్లు|సంవత్సరాలు)(?: old| है)?$", "", s)
+    s = re.sub(r"^i (?:just )?turned (.+?)(?: (?:today|yesterday|last (?:month|week)))?$", r"\1", clean_text(val))
+    s = re.sub(r"^(?:(?:my )?age(?: is|:)?|i am|i'm|im|aged|meri umar(?: hai)?|मेरी उम्र|నా వయస్సు)\s*", "", s)
+    s = re.sub(r"\s*(?:years?|yrs?|yo|y/o|saal|साल|वर्ष|ఏళ్లు|సంవత్సరాలు)(?: old| hai| है)?$", "", s)
     n = number(s)
     return (int(n), False) if n is not None and n <= 125 and n == int(n) else (None, True)
 
 
 def normalize_date(val):
     s = re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", clean_text(val))
+    s = re.sub(r"^(?:(?:it was |land was |i )?registered (?:on )?|on |the )+", "", s)
+    s = re.sub(r"(?<=\d) of ", " ", s)
     s = re.sub(r"[,./ -]+", " ", s).replace("sept ", "sep ")
     for fmt in ("%Y %m %d", "%d %m %Y", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y"):
         try:
@@ -344,18 +354,54 @@ def normalize_field(field_name: str, value: Any) -> Tuple[Any, bool]:
         # The question supplies acres when someone replies with just a quantity.
         quantity = number(re.sub(r"^i (?:have|own|cultivate) ", "", s))
         return normalize_land_acres(value if quantity is None else quantity)
+    if field_name == "girl_child_age":
+        s = re.sub(r"^(?:she|my daughter|the girl)(?: is now| is|'s) ", "", s)
+        months = re.fullmatch(r"(.+?) (?:months?|महीने|महीने की|నెలలు)(?: old)?", s)
+        if months:
+            n = number(months[1])
+            return (int(n // 12), False) if n is not None and n < 1500 and n == int(n) else (None, True)
+        return normalize_age(s)
     if field_name in AGE_FIELDS:
         return normalize_age(value)
     if field_name in DATE_FIELDS:
         return normalize_date(value)
-    if field_name in {"registration_days_after_lmp", "existing_ssy_accounts_count"}:
-        s = re.sub(r"\s*(?:days?|accounts?)$", "", s)
-        n = 0 if s in ("none", "no", "nil", "no accounts") else number(s)
+    if field_name == "existing_ssy_accounts_count":
+        if re.fullmatch(r"(?:not yet|none yet|first time|no(?: (?:ssy|sukanya(?: samriddhi)?))? accounts?(?: yet)?|(?:this (?:is|would be|will be) )?(?:our |my |her )?first account)", s):
+            return 0, False
+        s = re.sub(r"^(?:we have |i have )?(?:just |only )?", "", s)
+        s = re.sub(r"\s*accounts?$", "", s)
+        n = 0 if s in ("none", "no", "nil") else number(s)
+        return (int(n), False) if n is not None and n == int(n) and n <= 10000 else (None, True)
+    if field_name == "registration_days_after_lmp":
+        s = re.sub(r"^(?:(?:i |it was )?registered )?(?:after |in )?", "", s)
+        if re.fullmatch(r"(?:19|20)\d\d", s):
+            return None, True  # A year by itself is not a duration.
+        s = re.sub(r" (?:later|afterwards)$", "", s)
+        weeks = re.fullmatch(r"(.+?)\s*(?:weeks?|हफ्ते|వారాలు)", s)
+        n = number(weeks[1] if weeks else re.sub(r"\s*(?:days?|दिन|రోజులు)$", "", s))
+        if weeks and n is not None:
+            n *= 7
         return (int(n), False) if n is not None and n == int(n) and n <= 10000 else (None, True)
     if field_name == "state":
         return normalize_state(value)
+    if field_name == "land_ownership":
+        if re.fullmatch(r"(?:yes,? )?(?:it|the land)(?: is|'s) (?:registered )?in my name", s):
+            return True, False
+        if re.fullmatch(r"(?:no,? )?(?:it|the land)(?: is|'s) (?:not in my name|in my (?:father|mother|uncle|brother)'s name)", s):
+            return False, False
+    if field_name == "farmer_id_status":
+        if re.fullmatch(r"(?:yes,? )?i (?:got|received|have) (?:it|one|mine)(?: last (?:year|month|week)| in \d{4})?", s):
+            return "registered", False
+        if s in {"not yet", "i haven't got it yet", "i don't have one", "i haven't applied yet"}:
+            return "not_registered", False
+    if field_name == "co_borrower_legal_heir":
+        signer = re.fullmatch(r"(?:yes,? )?my (?:son|daughter|legal heir|co-borrower) (can|will|cannot|can't|won't) (?:co-?)?sign(?: (?:the )?(?:papers|application|loan))?(?: with me)?", s)
+        if signer:
+            return signer[1] in {"can", "will"}, False
     if field_name in BOOLEAN_FIELDS:
         return normalize_boolean(value)
+    if field_name == "guardian_relationship":
+        s = re.sub(r"^(?:her|the girl's) ", "", s)
     if field_name in CHOICES:
         if not isinstance(value, (str, bool)):
             return None, True

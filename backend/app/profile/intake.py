@@ -25,7 +25,7 @@ LABELS = {
 }
 HINTS = {
     "age": "You can say 35 or thirty-five.",
-    "girl_child_age": "For a girl under one year old, enter 0. Otherwise, say her age in years.",
+    "girl_child_age": "You can say six years or eight months.",
     "groom_age": "Give his age in years, for example 24.",
     "land_ownership": "Only count land you own. You can tell me if you rent it.",
     "cultivates_land": "You can farm your own land or someone else’s.",
@@ -37,7 +37,7 @@ HINTS = {
     "state": "For example, Telangana, TS or Andhra Pradesh.",
     "occupation": "Choose an option or tell me in your own words.",
     "existing_ssy_accounts_count": "If there are no accounts yet, say none.",
-    "registration_days_after_lmp": "You can say 45 days. Skip this if you’re unsure.",
+    "registration_days_after_lmp": "You can say 45 days or six weeks. If you gave the start date, you can also tell me the registration date.",
 }
 
 
@@ -58,7 +58,10 @@ def prepare_questions(state: AgentState, scheme_id=None, skipped=()):
         if not state.candidate_schemes and not state.selected_schemes:
             state.missing_information = [f for f in START_FIELDS if f in state.missing_information]
     state.missing_information = [f for f in state.missing_information if f not in skipped]
-    return sorted(state.missing_information, key=lambda f: (-score_missing_field(f, state), f))
+    # A person can volunteer another detail mid-question. Only an explicit skip
+    # moves the interview on. The autonomous agent keeps its own repetition guard.
+    interview = state.model_copy(update={"asked_questions": []})
+    return sorted(state.missing_information, key=lambda f: (-score_missing_field(f, interview), f))
 
 
 def question_payload(state, scheme_id=None, skipped=(), field=None):
@@ -71,6 +74,11 @@ def question_payload(state, scheme_id=None, skipped=(), field=None):
     if field not in fields:
         field = fields[0]
     replies = ["Yes", "No"] if field in BOOLEAN_FIELDS else list(CHOICES.get(field, {}))
+    if field == "occupation_type" and scheme_id:
+        scheme = next(s for s in load_all_schemes() if s.scheme_id == scheme_id)
+        for condition in scheme.eligibility.conditions:
+            if condition.field == field and condition.op == "in":
+                replies = [label for label, value in CHOICES[field].items() if value in condition.value or value == "other"]
     if field == "state":
         replies = ["Telangana", "Andhra Pradesh"]
     if field == "existing_ssy_accounts_count":

@@ -326,7 +326,7 @@ function bindNavigation() {
   document.getElementById('brand-logo').addEventListener('click', () => navigate('landing'));
 }
 
-function switchView(viewName) {
+function switchView(viewName, ask = true) {
   state.activeView = viewName;
 
   document.querySelectorAll('.nav-tab').forEach(tab => {
@@ -343,7 +343,7 @@ function switchView(viewName) {
   });
 
   // Trigger view-specific refreshes
-  if (viewName === 'chat' && state.caseId) promptNextAgentQuestion();
+  if (viewName === 'chat' && state.caseId && ask) promptNextAgentQuestion();
   if (viewName === 'profile') renderProfileView();
   else if (viewName === 'schemes') renderSchemesView();
   else if (viewName === 'applications') renderApplicationsView();
@@ -363,6 +363,7 @@ function applyLanguage(lang) {
   const dict = I18N[lang] || I18N.en;
   document.getElementById('chat-results').textContent = words().results;
   if (state.question) renderAgentQuestionCard(state.question);
+  else if (state.activeView === 'chat' && state.caseId) promptNextAgentQuestion();
   else if (state.reviewId && state.profile?.pending_confirmation) promptNextAgentQuestion();
   document.documentElement.lang = lang;
 
@@ -498,11 +499,14 @@ async function createNewCase(goal) {
     
     // Clear chat and add welcome
     clearChatMessages();
-    state.focusScheme = matchScheme(goal);
+    const request = schemeRequest(goal);
+    state.focusScheme = request.id;
+    const hasDetails = /\b(?:i am|i'm|i live|i earn|i own|my age|my daughter|my salary|my income|from|years? old|farmer|student|homemaker)\b/i.test(request.details);
     addChatMessage('agent', I18N[state.language].welcome_chat_msg);
 
     await refreshCaseState();
-    switchView('chat');
+    switchView('chat', !hasDetails);
+    if (hasDetails) await sendUserMessage(goal);
     showCaseKey(res.access_key, `Save this key and case ID ${res.case_id} to reopen the case on another browser.`);
   } catch (err) {
     showToast(`Failed to create case: ${err.message}`, 'error');
@@ -533,7 +537,7 @@ async function loadCase(caseId, key) {
     showToast(`Loaded Case #${caseId.slice(0, 8)}`, 'success');
 
     await refreshCaseState();
-    state.focusScheme = sessionStorage.getItem('yojana_focus_' + caseId) || matchScheme(caseData.goal);
+    state.focusScheme = (sessionStorage.getItem('yojana_focus_' + caseId) ?? matchScheme(caseData.goal)) || null;
     switchView(state.mode === 'vle' ? 'profile' : 'chat');
   } catch (err) {
     showToast(`Could not load case '${caseId}': ${err.message}`, 'error');
@@ -644,19 +648,54 @@ const chatLabels = {
   hi: {check: 'क्या यह सही है?', save: 'हाँ, सेव करें', discard: 'हटाएँ', edit: 'बदलें', saved: 'सेव हो गया', skip: 'अभी छोड़ें', listen: 'सुनें', yes: 'हाँ', no: 'नहीं', results: 'योजनाएँ देखें', help: 'सेव करने से पहले आप जवाब बदल सकते हैं।'},
   te: {check: 'ఈ వివరాలు సరైనవేనా?', save: 'అవును, సేవ్ చేయి', discard: 'తీసివేయి', edit: 'మార్చు', saved: 'సేవ్ అయింది', skip: 'ఇప్పుడు దాటవేయి', listen: 'వినండి', yes: 'అవును', no: 'కాదు', results: 'పథకాలు చూడండి', help: 'సేవ్ చేసే ముందు మీ జవాబును మార్చవచ్చు.'}
 };
+const interviewWords = {
+  State: ['राज्य', 'రాష్ట్రం'], Age: ['उम्र', 'వయసు'], Work: ['काम', 'పని'], Gender: ['लिंग', 'లింగం'],
+  'Yearly family income': ['परिवार की सालाना आय', 'కుటుంబ వార్షిక ఆదాయం'],
+  'Girl’s age': ['बच्ची की उम्र', 'బాలిక వయసు'], 'Relationship to the girl': ['बच्ची से रिश्ता', 'బాలికతో సంబంధం'],
+  'Existing Sukanya accounts': ['पहले से खुले सुकन्या खाते', 'ఇప్పటికే ఉన్న సుకన్య ఖాతాలు'],
+  'Owns farmland': ['अपनी खेती की ज़मीन', 'సొంత సాగు భూమి'], 'Land area': ['ज़मीन का क्षेत्रफल', 'భూమి విస్తీర్ణం'],
+  'Farmer ID': ['किसान आईडी', 'రైతు ఐడీ'], 'Farming role': ['खेती से संबंध', 'వ్యవసాయంలో పాత్ర'],
+  'Under one year': ['एक साल से कम', 'ఏడాది లోపు'], None: ['एक भी नहीं', 'ఏవీ లేవు'],
+  'Telangana': ['तेलंगाना', 'తెలంగాణ'], 'Andhra Pradesh': ['आंध्र प्रदेश', 'ఆంధ్రప్రదేశ్'],
+  'Daily Wage Worker': ['दिहाड़ी मज़दूर','రోజువారీ కూలీ'], Farmer: ['किसान','రైతు'],
+  Student: ['विद्यार्थी','విద్యార్థి'], Weaver: ['बुनकर','చేనేత కార్మికులు'],
+  Unemployed: ['बेरोज़गार','నిరుద్యోగి'], Homemaker: ['घर संभालता हूँ / संभालती हूँ','ఇంటి పని చేస్తాను'],
+  Female: ['महिला','మహిళ'], Male: ['पुरुष','పురుషుడు'], Transgender: ['ट्रांसजेंडर','ట్రాన్స్‌జెండర్'],
+  Other: ['अन्य','ఇతర'], Parent: ['माता या पिता', 'తల్లి లేదా తండ్రి'], 'Legal guardian': ['कानूनी अभिभावक','చట్టపరమైన సంరక్షకులు'],
+  Neither: ['दोनों में से कोई नहीं', 'రెండూ కాదు'], mother: ['माँ','తల్లి'], father: ['पिता','తండ్రి'],
+  'Back to review': ['जवाब फिर से देखें','జవాబులు చూడండి'], 'General questions': ['आम सवाल','సాధారణ ప్రశ్నలు'],
+  'Back to general questions': ['आम सवालों पर लौटें','సాధారణ ప్రశ్నలకు తిరిగి వెళ్లండి'],
+  'Answer skipped questions': ['छोड़े हुए सवालों के जवाब दें','దాటవేసిన ప్రశ్నలకు జవాబివ్వండి'],
+  'Is this amount for one month or one year?': ['यह रकम एक महीने की है या एक साल की?', 'ఈ మొత్తం నెలకా లేదా సంవత్సరానికా?'],
+  'Choose an amount or tell me in your own words.': ['रकम चुनें या अपने शब्दों में बताएँ।', 'మొత్తాన్ని ఎంచుకోండి లేదా మీ మాటల్లో చెప్పండి.'],
+  'For example, Telangana, TS or Andhra Pradesh.': ['जैसे तेलंगाना, TS या आंध्र प्रदेश।','ఉదాహరణకు తెలంగాణ, TS లేదా ఆంధ్రప్రదేశ్.'],
+  'You can say 35 or thirty-five.': ['आप 35 या ३५ लिख सकते हैं।','మీరు 35 లేదా ౩౫ అని చెప్పవచ్చు.'],
+  'Choose an option or tell me in your own words.': ['एक विकल्प चुनें या अपने शब्दों में बताएँ।','ఒకటి ఎంచుకోండి లేదా మీ మాటల్లో చెప్పండి.'],
+  'If there are no accounts yet, say none.': ['कोई खाता नहीं है तो 0 चुनें।','ఖాతాలు లేకపోతే 0 అని చెప్పండి.'],
+  'You can say six years or eight months.': ['आप साल या महीने बता सकते हैं।','సంవత్సరాల్లో లేదా నెలల్లో చెప్పవచ్చు.'],
+};
+function interviewText(text) {
+  if (state.language === 'en') return text;
+  const ix = state.language === 'hi' ? 0 : 1;
+  if (interviewWords[text]?.[ix]) return interviewWords[text][ix];
+  return text.replace(/ a month$/, [' प्रति माह', ' నెలకు'][ix]).replace(/ a year$/, [' प्रति वर्ष', ' సంవత్సరానికి'][ix]);
+}
+
 function words() { return chatLabels[state.language] || chatLabels.en; }
 function fieldMeta(key) { return cachedProfileFields.find(f => f.name === key); }
-function fieldName(key) { return fieldMeta(key)?.label || displayStatus(key); }
+function fieldName(key) { return interviewText(fieldMeta(key)?.label || displayStatus(key)); }
 function factValue(key, value) {
   if (value == null) return '';
+  if (key === 'girl_child_age' && value === 0) return interviewText('Under one year');
   if (typeof value === 'boolean') return value ? words().yes : words().no;
+  if (key === 'registration_days_after_lmp') return value + (Number(value) === 1 ? ' day' : ' days');
   if (key.endsWith('income_inr')) return '₹' + Number(value).toLocaleString('en-IN');
   if (['land_acres', 'land_holding_acres'].includes(key)) return value + (Number(value) === 1 ? ' acre' : ' acres');
   if (key.endsWith('_date') && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return new Date(value + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
   }
   const label = Object.entries(fieldMeta(key)?.choices || {}).find(([, v]) => v === value)?.[0];
-  return label || String(value).replaceAll('_', ' ');
+  return interviewText(label || String(value).replaceAll('_', ' '));
 }
 
 function answerContext() {
@@ -674,16 +713,52 @@ function setChatBusy(busy) {
   document.querySelectorAll('#chat-messages button, #btn-voice-mic, #btn-chat-send, #chat-results, #btn-send-transcript').forEach(btn => { btn.disabled = busy; });
 }
 
+function rememberQuestion() {
+  const card = document.querySelector('#chat-messages .agent-question-card');
+  if (!card) return;
+  const question = card.querySelector('.agent-question-text').textContent;
+  card.className = 'past-question';
+  card.textContent = question;
+}
+
+function showClarification(res, previous) {
+  const field = res.ambiguous_fields?.[0];
+  const options = res.clarification_options || [];
+  const meta = fieldMeta(field);
+  if (!meta || (!options.length && previous?.field === field && !res.confirmation_required)) return false;
+  const labels = options.length ? options : meta.kind === 'boolean' ? ['Yes','No'] : Object.keys(meta.choices || {});
+  const period = options.length === 2 && options[0].endsWith(' a month');
+  const question = period ? 'Is this amount for one month or one year?' : meta.question;
+  const hint = options.length ? 'Choose an amount or tell me in your own words.' : res.message || res.response_text;
+  renderAgentQuestionCard({field, question, hint, period, clarification: true,
+    quick_replies: labels.map(text => ({text, label: text}))});
+  return true;
+}
+
+function periodReply(reply) {
+  if (!state.question?.period) return null;
+  const prefix = /^(?:it is|it's|that's|that is|i meant) /;
+  const unit = reply.trim().toLowerCase().replace(/[.!।]+$/, '').replace(prefix, '');
+  if (/^(?:(?:per |a |every )?month(?:ly)?|हर महीने|महीने का|నెలకు)$/.test(unit)) return state.question.quick_replies[0].text;
+  if (/^(?:(?:per |a |every )?year(?:ly)?|सालाना|साल का|సంవత్సరానికి)$/.test(unit)) return state.question.quick_replies[1].text;
+  return null;
+}
+
 async function sendUserMessage(text, context = answerContext()) {
   if (state.busy || state.isRecording) return;
   const caseId = state.caseId;
   document.getElementById('transcript-bar').style.display = 'none';
-  const focus = matchScheme(text);
-  if (focus && !state.reviewId) {
-    addChatMessage('user', text);
-    state.focusScheme = focus;
+  let message = text;
+  const {id, details} = schemeRequest(text);
+  if (id && !state.reviewId) {
+    state.focusScheme = id;
     state.skipped.clear();
-    return promptNextAgentQuestion();
+    sessionStorage.setItem('yojana_focus_' + caseId, id);
+    if (!details || /^(?:please|help|ts|yojana|scheme|eligibility|apply)$/i.test(details)) {
+      addChatMessage('user', text);
+      return promptNextAgentQuestion();
+    }
+    message = details;
   }
   const reply = text.trim().toLowerCase().replace(/[.!।]+$/, '');
   if (!state.reviewId && ['show schemes','check eligibility','check schemes','what schemes can i get','which schemes can i get'].includes(reply.replace(/\?$/, ''))) {
@@ -692,29 +767,36 @@ async function sendUserMessage(text, context = answerContext()) {
   if (state.question && ['skip','not sure','i don’t know',"i don't know",'i dont know','idk','पता नहीं','తెలియదు'].includes(reply)) {
     return skipQuestion();
   }
+  message = periodReply(reply) || message;
+  state.promptRequest++;
   setChatBusy(true);
   addChatMessage('user', text);
   showChatLoading();
   try {
-    const res = await window.api.sendMessage(caseId, text, context);
+    const res = await window.api.sendMessage(caseId, message, context);
     if (caseId !== state.caseId) return;
     hideChatLoading();
     const previous = state.question;
+    rememberQuestion();
     endPrompt();
     await refreshCaseState();
-    if ((!previous || res.confirmation_required || res.status === 'UNCHANGED') && res.message && res.message !== 'Message processed.') addChatMessage('agent', res.message);
+    if (showClarification(res, previous)) return;
+    if (res.status === 'UNCHANGED') addChatMessage('agent', res.message);
+    if (!previous && !res.confirmation_required && state.profile?.pending_confirmation) {
+      const pending = state.profile.pending_confirmation;
+      return renderChatConfirmationCard(pending.changes, pending.confirmation_id, state.profile.version,
+        'I couldn’t change that answer. Tap ' + words().edit + ' next to the detail you want to fix.');
+    }
     if (res.confirmation_required && res.changes.length) {
-      renderChatConfirmationCard(res.changes, res.confirmation_id, res.profile_version);
-    } else if (res.clarification_options?.length) {
-      const field = res.ambiguous_fields[0];
-      renderAgentQuestionCard({
-        field, question: fieldMeta(field)?.question || 'How much does your family earn in a year?',
-        hint: res.message + ' Tap one or type a different amount.',
-        quick_replies: res.clarification_options.map(text => ({text, label: text})),
-      });
+      if (previous?.clarification && !res.changes.some(c => c.field === previous.field)) {
+        return renderAgentQuestionCard(previous);
+      }
+      const feedback = res.message !== 'Message processed.' ? res.message : '';
+      renderChatConfirmationCard(res.changes, res.confirmation_id, res.profile_version, feedback);
     } else if (previous && res.status !== 'UNCHANGED') {
       renderAgentQuestionCard({...previous, hint: res.message || previous.hint});
     } else {
+      if (!previous && res.message && res.status !== 'UNCHANGED') addChatMessage('agent', res.message);
       await promptNextAgentQuestion();
     }
   } catch (err) {
@@ -831,7 +913,7 @@ function changeRow(c, editable = false) {
   </div>`;
 }
 
-function renderChatConfirmationCard(changes, confirmationId, version) {
+function renderChatConfirmationCard(changes, confirmationId, version, feedback = '') {
   endPrompt();
   state.reviewId = confirmationId;
   const caseId = state.caseId;
@@ -842,7 +924,7 @@ function renderChatConfirmationCard(changes, confirmationId, version) {
     <div class="agent-question-header"><h3>${words().check}</h3>
       <button class="btn-question-listen">${words().listen}</button>
     </div>
-    <p class="answer-hint">${words().help}</p>
+    <p class="answer-hint">${escapeHtml(feedback || words().help)}</p>
     <div class="confirm-card-body">${changes.map(c => changeRow(c, true)).join('')}</div>
     <div class="confirm-card-actions">
       <button class="btn btn-success btn-chat-confirm">${words().save}</button>
@@ -898,6 +980,7 @@ function renderChatConfirmationCard(changes, confirmationId, version) {
 
 function scrollToPrompt(card) {
   const log = card.parentElement;
+  log.style.setProperty('--prompt-height', (card.offsetHeight + 26) + 'px');
   log.scrollTop += card.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
 }
 
@@ -917,11 +1000,22 @@ async function promptNextAgentQuestion() {
     next.className = 'chat-next';
     next.innerHTML = `<button class="btn btn-primary">${words().results}</button>`;
     next.firstChild.onclick = checkSchemes;
+    const focus = allSchemesCatalog.find(s => s.scheme_id === state.focusScheme);
+    if (focus) {
+      const title = document.createElement('strong');
+      title.textContent = focus['title_' + state.language] || focus.title_en;
+      next.prepend(title);
+      const back = document.createElement('button');
+      back.className = 'btn btn-ghost leave-scheme';
+      back.textContent = interviewText('Back to general questions');
+      back.onclick = leaveScheme;
+      next.appendChild(back);
+    }
     if (state.skipped.size) {
       const retry = document.createElement('button');
       retry.className = 'btn btn-ghost';
-      retry.textContent = 'Answer skipped questions';
-      retry.onclick = () => { state.skipped.clear(); promptNextAgentQuestion(); };
+      retry.textContent = interviewText('Answer skipped questions');
+      retry.onclick = () => { state.skipped.clear(); endPrompt(); promptNextAgentQuestion(); };
       next.appendChild(retry);
     }
     document.getElementById('chat-messages').appendChild(next);
@@ -935,10 +1029,11 @@ function renderAgentQuestionCard(data) {
   endPrompt();
   state.question = data;
   const meta = fieldMeta(data.field);
-  const question = state.language === 'en' ? data.question : meta?.translations?.[state.language] || data.question;
+  const question = data.period ? interviewText(data.question) : state.language === 'en' ? data.question : meta?.translations?.[state.language] || data.question;
   const card = document.createElement('div');
   card.className = 'agent-question-card';
-  const context = state.focusScheme ? allSchemesCatalog.find(s => s.scheme_id === state.focusScheme)?.title_en :
+  const focus = allSchemesCatalog.find(s => s.scheme_id === state.focusScheme);
+  const context = focus ? (focus['title_' + state.language] || focus.title_en) :
     data.scheme_context?.startsWith('Prerequisite') ? data.scheme_context : '';
   card.innerHTML = `
     <div class="agent-question-header">
@@ -946,15 +1041,24 @@ function renderAgentQuestionCard(data) {
       <button class="btn-question-listen">${words().listen}</button>
     </div>
     <div class="agent-question-text">${escapeHtml(question)}</div>
-    ${data.hint ? `<p class="answer-hint">${escapeHtml(data.hint)}</p>` : ''}
+    ${data.hint ? `<p class="answer-hint">${escapeHtml(interviewText(data.hint))}</p>` : ''}
     <div class="agent-quick-replies"></div>
     <button class="btn btn-ghost btn-sm skip-question">${words().skip}</button>`;
   card.querySelector('.btn-question-listen').onclick = () => speakResponseText(question);
-  card.querySelector('.skip-question').onclick = skipQuestion;
+  const skip = card.querySelector('.skip-question');
+  skip.onclick = skipQuestion;
+  if (state.reviewId) skip.textContent = interviewText('Back to review');
+  else if (state.focusScheme) {
+    const back = document.createElement('button');
+    back.className = 'btn btn-ghost btn-sm leave-scheme';
+    back.textContent = interviewText('General questions');
+    back.onclick = leaveScheme;
+    card.appendChild(back);
+  }
   for (const reply of data.quick_replies || []) {
     const btn = document.createElement('button');
     btn.className = 'btn-quick-reply';
-    btn.textContent = reply.label === 'Yes' ? words().yes : reply.label === 'No' ? words().no : reply.label;
+    btn.textContent = reply.label === 'Yes' ? words().yes : reply.label === 'No' ? words().no : interviewText(reply.label);
     btn.onclick = () => sendUserMessage(reply.text);
     card.querySelector('.agent-quick-replies').appendChild(btn);
   }
@@ -1139,6 +1243,19 @@ async function processVoiceUpload(audioBlob, context) {
       updateVoiceStateLabel('Try again or type your answer');
       return;
     }
+    const spoken = schemeRequest(res.transcript);
+    if (!state.reviewId && spoken.id) {
+      state.focusScheme = spoken.id;
+      state.skipped.clear();
+      sessionStorage.setItem('yojana_focus_' + caseId, spoken.id);
+    }
+    if (!res.confirmation_required && (periodReply(res.transcript) || spoken.id)) {
+      setChatBusy(false);
+      updateVoiceStateLabel('Record a voice message');
+      return sendUserMessage(res.transcript, context);
+    }
+    const previous = state.question;
+    rememberQuestion();
     endPrompt();
     addChatMessage('user', `Voice: "${res.transcript}"`);
 
@@ -1146,12 +1263,17 @@ async function processVoiceUpload(audioBlob, context) {
     addChatMessage('agent', agentReply);
     await refreshCaseState();
 
-    // If confirmation required, show interactive confirmation card in chat
+    state.transcriptContext = {...context, review_id: res.confirmation_id};
+    if (showClarification(res, previous)) {
+      updateVoiceStateLabel('Record a voice message');
+      speakResponseText(document.querySelector('.agent-question-text').textContent);
+      return;
+    }
     if (res.confirmation_required && res.changes && res.changes.length > 0) {
-      state.transcriptContext = {...context, review_id: res.confirmation_id};
       renderChatConfirmationCard(res.changes, res.confirmation_id, res.profile_version);
+    } else if (previous && res.status !== 'UNCHANGED') {
+      renderAgentQuestionCard({...previous, hint: res.response_text || previous.hint});
     } else {
-      // If voice message was conversational or didn't propose changes, check for next question
       await promptNextAgentQuestion();
     }
 
@@ -1467,13 +1589,46 @@ async function populateFieldsSelect() {
 // =========================================================================
 let allSchemesCatalog = [];
 
-function matchScheme(text) {
-  if (!text) return null;
-  const name = text.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const keys = allSchemesCatalog.map(s => ({
-    id: s.scheme_id, key: s.scheme_id.replace(/^ts_/, '').replace(/_001$/, '').replaceAll('_','')
-  })).sort((a, b) => b.key.length - a.key.length);
-  return keys.find(s => name.includes(s.key))?.id || null;
+// Match complete scheme names, including the names printed on the cards.
+// Longest first keeps PM Kisan Maandhan separate from PM Kisan.
+function schemeRequest(text) {
+  if (!text) return {id: null, details: ''};
+  const aliases = {
+    ts_rythu_bharosa_001: ['Rythu Bandhu'], ts_kcr_kit_001: ['Rajanna Kit'],
+    ts_kalyana_lakshmi_001: ['Shaadi Mubarak'], sakhi_osc_001: ['Sakhi', 'One Stop Centre'],
+    pm_kisan_maandhan_001: ['PM Kisan Mandhan'],
+  };
+  const patterns = [];
+  for (const scheme of allSchemesCatalog) {
+    const id = scheme.scheme_id;
+    const title = scheme.title_en || '';
+    const short = title.match(/\(([A-Z-]+)\)/)?.[1];
+    const names = [id.replace(/^ts_/, '').replace(/_001$/, ''), short,
+      title.split(' (')[0], scheme.title_hi, scheme.title_te, ...(aliases[id] || [])];
+    for (const name of names.filter(Boolean)) {
+      const parts = name.match(/[\p{L}\p{M}\d]+/gu);
+      if (parts) patterns.push({id, pattern: parts.join('[\\s_./-]*')});
+    }
+  }
+  for (const {id, pattern} of patterns.sort((a,b) => b.pattern.length - a.pattern.length)) {
+    const match = new RegExp('(?<![\\p{L}\\p{M}\\d])' + pattern + '(?![\\p{L}\\p{M}\\d])','iu').exec(text);
+    if (!match) continue;
+    const before = text.slice(0,match.index).replace(/(?:^|\s+)(?:and )?(?:i )?(?:need|want|would like|looking for|help with|apply for|want to apply for|check|check eligibility for|for)(?: the)?\s*$/i,'');
+    const after = text.slice(match.index + match[0].length).replace(/^\s*(?:\([A-Z-]+\)|yojana\b|scheme\b)/i,'');
+    const details = [before,after].map(s => s.trim().replace(/^[\s,:.!?–-]+|[\s,:.!?–-]+$/g,'')).filter(Boolean).join(', ');
+    return {id, details};
+  }
+  return {id: null, details: text};
+}
+
+function matchScheme(text) { return schemeRequest(text).id; }
+
+function leaveScheme() {
+  state.focusScheme = null;
+  state.skipped.clear();
+  sessionStorage.setItem('yojana_focus_' + state.caseId, '');
+  if (state.activeView === 'chat') promptNextAgentQuestion();
+  else renderSchemesView();
 }
 
 async function loadSchemesCatalog() {
@@ -1522,16 +1677,19 @@ function bindSchemeActions() {
       }
       try {
         btnCreateApps.disabled = true;
-        btnCreateApps.textContent = "Creating Tracks...";
+        btnCreateApps.textContent = "Creating applications…";
         const res = await window.api.selectSchemes(state.caseId, selected);
-        showToast(`Created ${res.total_selected} independent application tracks!`, 'success');
+        showToast(`Created ${res.total_selected} ${res.total_selected === 1 ? 'application' : 'applications'}.`, 'success');
         state.selectedSchemeIds.clear();
         await refreshCaseState();
 
         // Check if there are missing information needed for these newly selected schemes
         if (state.caseData && state.caseData.missing_information && state.caseData.missing_information.length > 0) {
-          switchView('chat');
-          addChatMessage('agent', `I've opened application tracks for your chosen schemes! Before we proceed to document upload, let's complete a few missing requirements:`);
+          state.focusScheme = null;
+          sessionStorage.setItem('yojana_focus_' + state.caseId, '');
+          state.skipped.clear();
+          switchView('chat', false);
+          addChatMessage('agent', 'Your applications are ready to review. Let’s fill in the missing details.');
           await promptNextAgentQuestion();
         } else {
           switchView('applications');
@@ -1563,8 +1721,10 @@ function renderSchemesView() {
     return;
   }
 
-  // Canonical ordering without any ranking, scoring, or "top/best" badges!
-  container.innerHTML = schemesList.map(item => {
+  // Keep the catalogue order and highlight only the person's explicit choice.
+  const focus = schemesList.find(item => item.scheme_id === state.focusScheme);
+  const visible = focus ? [focus, ...schemesList.filter(item => item !== focus)] : schemesList;
+  container.innerHTML = visible.map(item => {
     const schemeId = item.scheme_id;
     const catItem = allSchemesCatalog.find(c => c.scheme_id === schemeId) || item;
     
@@ -1589,10 +1749,16 @@ function renderSchemesView() {
     const missing = (item.missing_information || []).map(m => `<span class="missing-tag">${escapeHtml(fieldName(m))}</span>`).join('');
     const summaryReason = catItem.benefit_summary || catItem.target_beneficiary || '';
     const needsOffice = item.outcome === "INCOMPLETE / UNKNOWN" && !missing;
-    const failed = (item.failed_conditions || []).map(c => fieldName(c.field)).join(', ');
+    const officeChecks = (item.unknown_conditions || []).map(c => c.field === 'application_days_after_marriage'
+      ? 'the deadline for applying after marriage' : fieldName(c.field)).join(', ');
+    const failed = (item.failed_conditions || []).map(c => {
+      const saved = state.profile?.confirmed_profile?.[c.field];
+      return fieldName(c.field) + (saved == null ? '' : ' · ' + factValue(c.field, saved));
+    }).join(', ');
 
     return `
       <div class="scheme-card ${isSelected ? 'selected' : ''}" data-scheme-id="${escapeHtml(schemeId)}">
+        ${item === focus ? '<div class="scheme-focus">You asked about this <button class="btn btn-ghost btn-sm leave-scheme">Clear focus</button></div>' : ''}
         <div class="scheme-card-header">
           <div class="scheme-title-wrap">
             ${isSelectable && !existingApp ? `
@@ -1601,15 +1767,15 @@ function renderSchemesView() {
               <label for="cb-scheme-${escapeHtml(schemeId)}" class="scheme-title">${escapeHtml(title)}</label>
             ` : `<h3 class="scheme-title">${escapeHtml(title)}</h3>`}
           </div>
-          ${item.outcome ? `<span class="badge ${outcomeBadgeClass}">${escapeHtml(displayStatus(outcome))}</span>` : ''}
+          ${item.outcome ? `<span class="badge ${outcomeBadgeClass}">${escapeHtml(needsOffice ? 'Office check needed' : displayStatus(outcome))}</span>` : ''}
         </div>
         <div class="scheme-card-body">
           <div class="scheme-meta-row">
             <span class="meta-dep">${escapeHtml(catItem.department || 'Government Welfare')}</span>
           </div>
           <p class="scheme-desc">${escapeHtml(summaryReason)}</p>
-          ${needsOffice ? '<p>An office needs to verify the remaining rules.</p>' : ''}
-          ${failed ? '<p>These details do not meet the scheme rules</p><strong>' + escapeHtml(failed) + '</strong>' : ''}
+          ${needsOffice ? '<p>Please check ' + escapeHtml(officeChecks || 'the remaining rules') + ' with the scheme office.</p>' : ''}
+          ${failed ? '<p>These answers don’t meet the scheme rules</p><strong>' + escapeHtml(failed) + '</strong><div><button class="btn btn-ghost btn-sm review-details">Check my answers</button></div>' : ''}
           ${!needsOffice && !isSelectable && !existingApp && outcome !== 'NOT_ELIGIBLE' ? '<button class="btn btn-secondary btn-sm scheme-questions">Answer questions</button>' : ''}
           ${missing ? `<div class="missing-info-row"><strong>Missing details</strong> ${missing}</div>` : ''}
         </div>
@@ -1625,6 +1791,11 @@ function renderSchemesView() {
     `;
   }).join('');
 
+  container.querySelectorAll('.review-details').forEach(btn => {
+    btn.onclick = () => switchView('profile');
+  });
+  const clear = container.querySelector('.leave-scheme');
+  if (clear) clear.onclick = leaveScheme;
   container.querySelectorAll('.scheme-questions').forEach(btn => {
     btn.onclick = () => {
       const sid = btn.closest('.scheme-card').dataset.schemeId;
@@ -1684,11 +1855,11 @@ function renderApplicationsView() {
 
   const appIds = Object.keys(state.applications);
   if (appIds.length === 0) {
-    sidebar.innerHTML = `<div class="empty-sidebar">No active applications. Select schemes to begin tracks.</div>`;
+    sidebar.innerHTML = `<div class="empty-sidebar">Select a scheme to start an application.</div>`;
     detailContainer.innerHTML = `
       <div class="empty-state">
-        <h3>No application tracks created yet</h3>
-        <p>Navigate to "Scheme Discovery", evaluate your profile, and select one or more schemes to track applications independently.</p>
+        <h3>No applications yet</h3>
+        <p>Open Schemes and check your eligibility. Choose a scheme and select Create applications.</p>
         <button class="btn btn-primary" onclick="switchView('schemes')">Go to Scheme Discovery</button>
       </div>
     `;

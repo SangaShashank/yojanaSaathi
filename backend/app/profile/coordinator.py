@@ -12,7 +12,7 @@ import re
 from typing import Any, Dict, Optional
 from backend.app.agent.state import AgentState, Contradiction, StageEnum
 from backend.app.profile.intake import HINTS, STANDARD_QUESTIONS, field_label
-from backend.app.profile.normalizer import INCOME_FIELDS, LAND_FIELDS, clean_text, number
+from backend.app.profile.normalizer import AGE_FIELDS, DATE_FIELDS, INCOME_FIELDS, LAND_FIELDS, clean_text, number, normalize_income
 from backend.app.profile.confirmation import ConfirmationManager
 from backend.app.profile.extractor import ProfileExtractor
 from backend.app.profile.patcher import ProfilePatcher
@@ -50,6 +50,12 @@ class ProfileCoordinator:
             raise ValueError("Your answers changed. Please check the latest details.")
         if answer_field and answer_field not in SUPPORTED_PROFILE_FIELDS:
             raise ValueError("Please reopen the question.")
+        # Identify the changed item by its old value, but only if it is unique.
+        correction = re.fullmatch(r"(?:(?:actually|sorry|no)[, ]+)?(\d{1,3}),? not (\d{1,3})", lower_msg)
+        if review_id and correction:
+            matches = [c["field"] for c in pending["changes"] if c["proposed"] == int(correction[2])]
+            if len(matches) == 1 and matches[0] in AGE_FIELDS:
+                answer_field = matches[0]
         if not answer_field and review_id and len(pending.get("changes", [])) == 1:
             if re.match(r"^(?:actually|sorry|no,|correction|i meant|make that)\s", lower_msg):
                 answer_field = pending["changes"][0]["field"]
@@ -96,8 +102,15 @@ class ProfileCoordinator:
             return {"status": "GREETING", "message": "Tell me about yourself, or choose an answer below. You can skip any question."}
 
         # 2. Extract structured profile facts using extractor
+        extract_text = clean_msg
+        if review_id and answer_field in INCOME_FIELDS:
+            # A new amount while correcting a review has no implicit period.
+            revision = re.sub(r"^(?:(?:actually|sorry|it is|it's|i meant|make that)[, ]+)+", "", lower_msg)
+            amount = number(revision)
+            if amount is not None and amount > 20:
+                extract_text = "salary " + revision
         extraction = self.extractor.extract(
-            text=clean_msg,
+            text=extract_text,
             current_profile=state.profile,
             unresolved_fields=state.missing_information,
             conversation_context=context,
@@ -106,8 +119,27 @@ class ProfileCoordinator:
         # A reply may contain both a clear fact and a detail that needs clarification.
         unclear = next((f for f in extraction.ambiguous_fields if f in SUPPORTED_PROFILE_FIELDS), None)
         help_text = HINTS.get(unclear or answer_field, "Try one of the choices or use your own words.")
+        options = []
         if unclear in INCOME_FIELDS:
-            help_text = "Is that amount in rupees, thousands or lakhs? You can say two lakh a year."
+            amount_text = re.split(r"\b(?:income|salary|earns?|makes?|i get|we get)\b(?: is)?[ :]+", clean_text(extract_text))[-1]
+            amount_text = re.split(r", | and |\. ", amount_text)[0]
+            amount = number(amount_text)
+            if amount is not None and 0 < amount <= 20:
+                options = [f"{amount:g} lakh a year", f"{amount:g} thousand a month", f"{amount:g} thousand a year"]
+                help_text = "Which amount did you mean?"
+            else:
+                amount, unclear_amount = normalize_income(amount_text)
+                if not unclear_amount and amount and not re.search(r"\b(?:per|month|year|monthly|yearly|annual)\b", amount_text):
+                    options = [f"₹{amount:,.2f}".removesuffix(".00") + period for period in (" a month", " a year")]
+                    help_text = "Is this amount for one month or one year?"
+                else:
+                    help_text = "How much do you earn? You can say two lakh a year or ₹12,000 a month."
+        if unclear in DATE_FIELDS and re.search(r"\b(?:19|20)\d\d\b", lower_msg):
+            help_text = "Do you remember the day and month too? You can skip this and check the date later."
+        if (unclear or answer_field) in AGE_FIELDS and re.fullmatch(r"(?:19|20)\d\d", lower_msg):
+            help_text = "How old were you on your last birthday? You can skip if you’re unsure."
+        if answer_field == "state" and not extraction.changes and re.match(r"^(?:i live in|i am from|i'm from|from) ", lower_msg):
+            help_text = "Which state is that place in? You can also use a short name like TS or AP."
         if unclear in LAND_FIELDS and not answer_field:
             help_text = "What does that number refer to? For example, say five acres or five years old."
 
@@ -155,6 +187,7 @@ class ProfileCoordinator:
                 "confirmation_id": confirmation.confirmation_id,
                 "changes": [c.model_dump() for c in confirmation.changes],
                 "ambiguous_fields": extraction.ambiguous_fields,
+                "clarification_options": options,
                 "needs_confirmation": True,
                 "message": (f"I still need help with {field_label(unclear).lower()}. " + help_text
                             if unclear else "Message processed."),
@@ -162,11 +195,6 @@ class ProfileCoordinator:
 
         # 4. If only ambiguity or no facts found
         if extraction.ambiguous_fields:
-            options = []
-            if unclear in INCOME_FIELDS:
-                amount = number(re.sub(r"^(?:(?:my |our )?(?:income|salary)(?: is)?|i earn) ", "", lower_msg))
-                if amount is not None and 0 < amount <= 20:
-                    options = [f"{amount:g} lakh a year", f"{amount:g} thousand a month", f"{amount:g} thousand a year"]
             return {
                 "status": "AMBIGUOUS_INPUT",
                 "clarification_options": options,

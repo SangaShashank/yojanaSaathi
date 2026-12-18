@@ -54,6 +54,8 @@ class VoiceTurnResponse(BaseModel):
     confirmation_id: Optional[str] = None
     profile_version: int = 0
     confirmation_required: bool = Field(default=False, description="Whether human confirmation gate is active")
+    ambiguous_fields: List[str] = Field(default_factory=list)
+    clarification_options: List[str] = Field(default_factory=list)
     changes: List[Dict[str, Any]] = Field(default_factory=list, description="Proposed profile changes if confirmation required")
     text_fallback_available: bool = Field(default=True, description="Always true: text fallback is permanently available")
     duration_seconds: Optional[float] = Field(default=None, description="Audio duration in seconds")

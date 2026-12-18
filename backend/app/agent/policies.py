@@ -71,6 +71,9 @@ FIELD_PRIORITY: List[str] = [
     "annual_family_income_inr",
     "is_bpl",
     "category",
+    "girl_child_age",
+    "guardian_relationship",
+    "existing_ssy_accounts_count",
 ]
 
 

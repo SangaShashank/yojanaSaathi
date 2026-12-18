@@ -101,3 +101,33 @@ test('switching applications records the selection before opening its workspace'
   assert.equal(vm.runInContext('state.activeApplicationId', context), 'APP-B');
   assert.equal(vm.runInContext('state.activeView', context), 'documents');
 });
+
+
+test('scheme names leave volunteered answers available for review', () => {
+  const {context} = browserPage();
+  const catalogue = JSON.parse(fs.readFileSync(path.join(scripts, '../../data/schemes_dataset_v2.json'), 'utf8'));
+  context.catalogue = Array.isArray(catalogue) ? catalogue : catalogue.schemes;
+  vm.runInContext('allSchemesCatalog = catalogue', context);
+  const parse = text => vm.runInContext('schemeRequest(' + JSON.stringify(text) + ')', context);
+  assert.equal(parse('Kisan Credit Card').id, 'kcc_001');
+  assert.equal(parse('SSY').id, 'sukanya_samriddhi_001');
+  assert.equal(parse('PM Kisan Maandhan').id, 'pm_kisan_maandhan_001');
+  assert.equal(parse('PM Kisan, I am 37').details, 'I am 37');
+  assert.equal(parse('I need PM Kisan, I am 37, a farmer from Telangana').details, 'I am 37, a farmer from Telangana');
+  assert.equal(parse('I live in Telangana and want PM Kisan').details, 'I live in Telangana');
+  assert.equal(parse('messy').id, null);
+  for (const item of context.catalogue) {
+    assert.equal(parse(item.title_en).id, item.scheme_id, item.title_en);
+  }
+});
+
+test('short pay periods refer only to the active amount question', () => {
+  const {context} = browserPage();
+  const run = code => vm.runInContext(code, context);
+  assert.equal(run('periodReply("monthly")'), null);
+  run('state.question = {period:true, quick_replies:[{text:"₹12,500 a month"}, {text:"₹12,500 a year"}]}');
+  assert.equal(run('periodReply("per month")'), '₹12,500 a month');
+  assert.equal(run('periodReply("that is yearly")'), '₹12,500 a year');
+  assert.equal(run('periodReply("last year")'), null);
+  assert.equal(run('periodReply("नहीं")'), null);
+});

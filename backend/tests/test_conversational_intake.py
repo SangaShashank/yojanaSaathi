@@ -196,3 +196,129 @@ def test_clarification_choices_are_never_saved_without_selection():
     assert not state.profile and not state.pending_confirmation
     for option, expected in zip(result["clarification_options"], [200000, 24000, 2000], strict=True):
         assert answer("annual_family_income_inr", option).changes == {"annual_family_income_inr": expected}
+
+
+
+@pytest.mark.parametrize("key,reply,expected", [
+    ("age", "I turned 36 last month", 36),
+    ("age", "meri umar 32 saal hai", 32),
+    ("age", "I’m 36 not 35", 36),
+    ("occupation", "I sew clothes at home", "tailor"),
+    ("occupation", "main ghar ka kaam karti hun", "homemaker"),
+    ("occupation", "I work in a shop", "shop_worker"),
+    ("gender", "mahila", "female"),
+    ("state", "నేను తెలంగాణలో ఉంటాను", "Telangana"),
+    ("land_ownership", "yes, it’s in my name", True),
+    ("land_ownership", "No, the land belongs to my uncle", False),
+    ("land_or_tenancy_status", "I rent the land", "tenant_farmer"),
+    ("land_record_date", "15th of June 2018", "2018-06-15"),
+    ("farmer_id_status", "yes, I got it last year", "registered"),
+    ("occupation_type", "I own the land and farm it myself", "landowning_farmer"),
+    ("co_borrower_legal_heir", "my son will sign with me", True),
+    ("co_borrower_legal_heir", "my son can't sign", False),
+    ("girl_child_age", "She is eight months old", 0),
+    ("girl_child_age", "My daughter is 18 months old", 1),
+    ("guardian_relationship", "I'm her dad", "father"),
+    ("guardian_relationship", "I am her mother", "mother"),
+    ("existing_ssy_accounts_count", "not yet", 0),
+    ("existing_ssy_accounts_count", "this would be our first account", 0),
+    ("existing_ssy_accounts_count", "we have just one account", 1),
+    ("marriage_status", "my wedding is next month", "pending"),
+    ("annual_family_income_inr", "our family makes 12000 per month", 144000),
+])
+def test_walkthrough_replies(key, reply, expected):
+    assert answer(key, reply).changes == {key: expected}
+
+
+def test_tenancy_negation_and_third_party_guards():
+    details = answer("land_ownership", "I grow rice on two acres of rented land").changes
+    assert details == {"land_holding_acres": 2, "cultivates_land": True}
+    assert answer("land_ownership", "I am a farmer but I don't own land").changes == {
+        "occupation": "farmer", "land_ownership": False,
+    }
+    assert "land_ownership" not in answer("land_ownership", "I rent the land").changes
+    assert "occupation" not in answer("occupation", "I need a Kisan Credit Card").changes
+    assert not answer("girl_child_age", "she turns six next year").changes
+    assert "girl_child_age" not in answer("girl_child_age", "I am 36").changes
+    assert not answer("land_record_date", "registered in 2017").changes
+    assert answer("age", "I am a 35-year-old woman").changes == {"age": 35, "gender": "female"}
+
+
+def test_choices_match_the_farming_question_and_sukanya_starts_with_the_child():
+    for scheme, included, excluded in [
+        ("kcc_001", "I farm my own land", "Landowner"),
+        ("ts_rythu_bharosa_001", "Landowner", "I farm my own land"),
+    ]:
+        choices = question_payload(AgentState(profile={"state": "Telangana", "age": 45}), scheme)
+        labels = [r["label"] for r in choices["quick_replies"]]
+        assert included in labels and excluded not in labels and "None of these" in labels
+    assert question_payload(AgentState(), "sukanya_samriddhi_001")["field"] == "girl_child_age"
+
+
+def test_salary_period_and_age_correction_keep_other_answers_pending():
+    with TestClient(app) as client:
+        url = "/api/cases/" + client.post("/api/cases", json={}).json()["case_id"]
+
+        def reply(text, review=None):
+            body = {"message": text}
+            if review:
+                body.update(answer_field="annual_income_inr", review_id=review["confirmation_id"])
+            response = client.post(url + "/messages", json=body)
+            assert response.status_code == 200
+            return response.json()
+
+        result = reply("I am 26 from Andhra Pradesh and my salary is 12500")
+        assert result["clarification_options"] == ["₹12,500 a month", "₹12,500 a year"]
+        assert {c["field"] for c in result["changes"]} == {"age", "state"}
+        correction = reply("sorry 28 not 26", result)
+        final = reply(result["clarification_options"][0], correction)
+        expected = {"state": "Andhra Pradesh", "age": 28, "annual_income_inr": 150000}
+        before = client.get(url + "/profile").json()
+        assert before["confirmed_profile"] == {}
+        assert before["pending_confirmation"]["raw_patch"] == expected
+        saved = client.post(url + "/profile/confirm", json={
+            "confirmation_id": final["confirmation_id"], "expected_version": final["profile_version"],
+        }).json()
+        assert saved["agent_question"]["field"] == "occupation"
+        assert client.get(url + "/profile").json()["confirmed_profile"] == expected
+
+
+def test_mixed_reply_and_salary_revision_ask_for_clarification():
+    agent = ProfileCoordinator(ProfileExtractor(use_llm=False))
+    state = AgentState()
+    result = agent.process_user_message(state, "I am from Telangana. I earn about two", answer_field="state")
+    assert result["clarification_options"] == ["2 lakh a year", "2 thousand a month", "2 thousand a year"]
+    assert state.pending_confirmation["raw_patch"] == {"state": "Telangana"}
+    state = AgentState()
+    result = agent.process_user_message(state, "I earn 12 thousand a month")
+    revised = agent.process_user_message(state, "actually it is 15 thousand", review_id=result["confirmation_id"])
+    assert revised["clarification_options"] == ["₹15,000 a month", "₹15,000 a year"]
+    assert not state.profile
+
+
+def test_voice_mixed_answer_offers_the_same_period_choices(monkeypatch):
+    from backend.app.main import voice_service
+    from backend.app.integrations.groq import MockSpeechToTextProvider
+    monkeypatch.setattr(voice_service, "stt_provider", MockSpeechToTextProvider(
+        mock_transcript="I live in Telangana and my salary is 15000",
+    ))
+    with TestClient(app) as client:
+        url = "/api/cases/" + client.post("/api/cases", json={}).json()["case_id"]
+        result = client.post(url + "/voice", data={"answer_field": "state"},
+                             files={"audio": ("voice.wav", b"mock audio", "audio/wav")}).json()
+        assert result["ambiguous_fields"] == ["annual_income_inr"]
+        assert result["clarification_options"] == ["₹15,000 a month", "₹15,000 a year"]
+        assert client.get(url + "/profile").json()["confirmed_profile"] == {}
+
+
+def test_registration_date_and_weeks_are_converted_from_confirmed_details_only():
+    field = "registration_days_after_lmp"
+    assert answer(field, "after six weeks").changes == {field: 42}
+    agent = ProfileCoordinator(ProfileExtractor(use_llm=False))
+    state = AgentState(profile={"lmp_date": "2022-01-01"})
+    for invalid in ("2022", "registered in 2022", "registered on 30 Dec 2021", "registered on 30 Feb 2022"):
+        assert not agent.process_user_message(state, invalid, answer_field=field)["confirmation_required"]
+    assert not answer(field, "registered on 12 Feb 2022").changes
+    result = agent.process_user_message(state, "registered on 12 Feb 2022", answer_field=field)
+    assert result["changes"] == [{"field": field, "previous": None, "proposed": 42}]
+    assert field not in state.profile

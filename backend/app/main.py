@@ -411,7 +411,12 @@ def _confirm_profile_and_advance(
             # A reviewed human answer starts a new bounded step, even on a long case.
             agent_state.max_iterations = max(agent_state.max_iterations, agent_state.iteration + 1)
             controller = AgentController(provider=agent_controller.provider, dispatcher=ActionDispatcher(db))
+            # Each confirmation starts a fresh human turn. Keep the history, but do
+            # not penalize unanswered questions as repetitions of an automated step.
+            history = agent_state.asked_questions
+            agent_state.asked_questions = []
             activity, result = controller.step(agent_state, allowed_actions=PROFILE_REVIEW_ACTIONS)
+            agent_state.asked_questions = list(dict.fromkeys(history + agent_state.asked_questions))
             if activity.selected_action == ActionType.ASK_QUESTION.value:
                 next_question = question_payload(agent_state, scheme_id, skipped, activity.selected_field)
             elif activity.selected_action in {

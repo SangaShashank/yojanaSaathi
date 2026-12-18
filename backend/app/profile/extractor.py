@@ -10,10 +10,11 @@ import json
 import logging
 import os
 import re
+from datetime import date
 from typing import Any, Dict, List, Optional
 from backend.app.profile.normalizer import (
-    AGE_FIELDS, CHOICES, INCOME_FIELDS,
-    KNOWN_STATES, LAND_FIELDS, OCCUPATION_MAP, UNITS, clean_text, normalize_field, number,
+    AGE_FIELDS, ANNUAL, CHOICES, INCOME_FIELDS, MONTHLY,
+    KNOWN_STATES, LAND_FIELDS, OCCUPATION_MAP, UNITS, clean_text, normalize_date, normalize_field, number,
 )
 from backend.app.profile.prompts import (
     EXTRACTION_SYSTEM_PROMPT,
@@ -25,6 +26,16 @@ from backend.app.profile.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def pay_period_missing(text):
+    """An amount given as pay may be monthly even during a yearly income question."""
+    if re.search(rf"(?:{MONTHLY}|{ANNUAL})(?!\w)", text):
+        return False
+    if not re.search(r"\b(?:salary|earns?|earning|income|i get|we get|makes?)\b", text):
+        return False
+    value, unclear = normalize_field("annual_income_inr", text)
+    return not unclear and value > 0 and ("salary" in text or value < 100000)
 
 
 class ProfileExtractor:
@@ -161,17 +172,40 @@ class ProfileExtractor:
             else:
                 result.changes[key] = value
 
+        reply = re.sub(r"(\d+)-years?-old\b", r"\1 years old", reply)
+        reply = re.sub(r"^((?:i am|i'm|im) \d{1,3}),? not \d{1,3}$", r"\1", reply)
         # Accept a short answer only in the context of the question on screen.
         direct = re.sub(r"^(?:(?:actually|sorry|no,|correction|it is|it's|i meant|make that)[ ,:]+)+", "", reply)
         if field:
+            if field == "land_ownership" and re.fullmatch(
+                r"no,? (?:the |this |our )?land belongs to my (?:uncle|father|mother|brother|landlord)", reply
+            ):
+                direct = "no"
+            if field in AGE_FIELDS:
+                direct = re.sub(r"^(\d{1,3}),? not \d{1,3}$", r"\1", direct)
             if field in CHOICES:
                 direct = re.sub(r"^(?:i am|i'm|im|i work as|i live in|i have|i am her) (?:an? |the )?", "", direct)
             value, unclear = normalize_field(field, direct)
+            if field == "registration_days_after_lmp" and unclear:
+                # A date is often easier to recall than the number of days.
+                # Only use a confirmed start date and never invent a day or month.
+                registered, _ = normalize_date(direct)
+                start, _ = normalize_date((current_profile or {}).get("lmp_date"))
+                if registered or re.fullmatch(r"(?:i |it was )?registered (?:on |in )?.*\d{4}", direct):
+                    if start and registered and registered >= start:
+                        days = (date.fromisoformat(registered) - date.fromisoformat(start)).days
+                        value, unclear = normalize_field(field, days)
+                    if unclear:
+                        result.ambiguous_fields.append(field)
+                        return result
+            if field in INCOME_FIELDS and pay_period_missing(direct) and not unclear:
+                result.ambiguous_fields.append(field)
+                return result
             if field == "occupation" and direct not in OCCUPATION_MAP:
                 unclear = True
             if field in LAND_FIELDS and re.search(r"\bi (?:own|cultivate) ", direct):
                 unclear = True  # Also collect explicit ownership or cultivation.
-            if field in {"girl_child_age", "groom_age"} and re.match(r"i |i'm|my age", direct):
+            if field in {"girl_child_age", "groom_age"} and re.match(r"i |i'm|my age|im |meri umar|मेरी उम्र|నా వయస్సు", direct):
                 unclear = True
             if field in {"name", "district"} and (not direct or not all(c.isalpha() or c in " -'" for c in direct)):
                 unclear = True
@@ -182,7 +216,7 @@ class ProfileExtractor:
                 return result
 
         # Separate independent claims but keep Indian digit grouping and dates intact.
-        clauses = re.split(r"[,;] +(?!(?:19|20)\d\d\b)|(?<!\brs)\. +|\s+and\s+(?!(?:a )?half\b|\d|[a-z]+ (?:thousand|hundred))", reply)
+        clauses = re.split(r"\s+(?:but|however)\s+|[,;] +(?!(?:19|20)\d\d\b)|(?<!\brs)\. +|\s+and\s+(?!(?:a )?half\b|\d|[a-z]+ (?:thousand|hundred))", reply)
         # "42, farmer from Telangana" answers the age question and adds two facts.
         # A leading yes/no may refer to a different claim, so only take complete quantities here.
         if len(clauses) > 1 and field in AGE_FIELDS | LAND_FIELDS | INCOME_FIELDS:
@@ -207,6 +241,27 @@ class ProfileExtractor:
         """Read labelled facts without letting an unrelated number answer the active question."""
         if not s or "?" in s or re.search(r"\b(?:maybe|not sure|don'?t know|might be|not certain|unsure)\b", s):
             return
+        guardian = re.fullmatch(r"(?:(?:i am|i'm|im) )?her (mother|father|mom|dad|parent|legal guardian)", s)
+        if guardian:
+            propose("guardian_relationship", guardian[1])
+            return
+        if re.search(r"\b(?:first account|no (?:ssy |sukanya )?accounts?(?: yet)?)$", s) and field in {
+            "girl_child_age", "guardian_relationship", "existing_ssy_accounts_count",
+        }:
+            propose("existing_ssy_accounts_count", s)
+            return
+        if field in {"existing_ssy_accounts_count", "guardian_relationship"} and re.match(r"^she(?: is|'s) ", s):
+            propose("girl_child_age", s)
+            return
+        if re.fullmatch(r"(?:my |our )?(?:wedding|marriage) is (?:coming up|soon|next (?:week|month|year)|tomorrow)", s):
+            propose("marriage_status", "pending")
+            return
+        if s in {"i rent the land", "i share the crop", "i rent it"}:
+            propose("land_or_tenancy_status", s)
+            return
+        if s in {"kharif", "rabi"}:
+            propose("crop_season", s)
+            return
         relative = re.search(r"\b(daughter|girl child|groom|bridegroom|husband|wife|father|mother|brother|sister|son|child)(?:'s)?\b", s)
         if relative:
             who = relative[1]
@@ -223,7 +278,7 @@ class ProfileExtractor:
         if "twins or triplets were born in the second birth" in s:
             propose("twins_or_triplets_in_second_birth", not s.startswith("no "))
             return
-        if re.search(r"\b(?:schemes?|pm[- ]?kisan|eligibility|apply for|application|want to|looking for)\b", s):
+        if re.search(r"\b(?:schemes?|pm[- ]?kisan|kisan credit card|rythu (?:bharosa|bandhu|bima)|eligibility|apply for|application|want to|looking for)\b", s):
             return
 
         negative = bool(re.search(r"\b(?:no|not|never|without|don't|dont|don't have|isn't|haven't|haven’t|cannot|can't|landless)\b", s))
@@ -236,11 +291,13 @@ class ProfileExtractor:
             propose("is_bpl", False)
         if re.search(r"\b(?:co[ -]?borrower|legal heir)\b", s):
             propose("co_borrower_legal_heir", not negative)
-        if field == "land_ownership" and re.search(r"\b(?:only rent|rent the land|i rent|tenant|on lease)\b", s):
+        if field == "land_ownership" and not negative and re.search(r"\b(?:only rent|only lease|only a tenant)\b", s):
             propose("land_ownership", False)
-        if re.search(r"\b(?:own (?:any |my |cultivable |agricultural )*(?:farm)?land|land ?owner|landless|have (?:my own |any )?(?:farm)?land|no (?:farm)?land)\b", s):
+        if re.search(r"\b(?:own (?:any |my |the |cultivable |agricultural )*(?:farm)?land|land ?owner|landless|have (?:my own |any )?(?:farm)?land|no (?:farm)?land)\b", s):
             propose("land_ownership", not negative)
-        if re.search(r"\b(?:cultivate|cultivating|do farming|farm the land|farm my land)\b", s):
+        if not negative and re.search(r"\b(?:tenant farmer|i farm my own land|i own the land and farm it myself)\b", s):
+            propose("occupation_type", "tenant_farmer" if "tenant farmer" in s else "landowning_farmer")
+        if re.search(r"\b(?:i grow (?:rice|wheat|cotton|crops)|farm it myself|cultivate|cultivating|do farming|farm the land|farm my land)\b", s):
             propose("cultivates_land", not negative)
         if re.search(r"\b(?:pregnant|lactating|breastfeeding|nursing)\b", s):
             if not negative or " or " in s or field == "pregnancy_or_lactation_status":
@@ -268,7 +325,7 @@ class ProfileExtractor:
         elif re.search(r"\b(?:city|town|urban)\b", s):
             propose("residence_type", "urban")
 
-        gender = re.search(r"(?:^|\byears? old |\b(?:i am|i'm|im|my gender is) (?:a )?)(male|female|man|woman|transgender|m|f|महिला|पुरुष|మహిళ|పురుషుడు)(?!\w)", s)
+        gender = re.search(r"(?:^|\byears? old |\b(?:i am|i'm|im|my gender is) (?:a )?)(male|female|man|woman|transgender|m|f|mahila|aurat|purush|महिला|पुरुष|మహిళ|పురుషుడు)(?!\w)", s)
         if gender:
             propose("gender", gender[1])
         community = re.search(r"\b(sc|st|bc|ebc|obc|scheduled caste|scheduled tribe|general)\b", s)
@@ -292,26 +349,33 @@ class ProfileExtractor:
         if accounts:
             propose("existing_ssy_accounts_count", accounts[1])
 
-        income = re.search(r"\b(?:(?:monthly|annual) )?(?:income|earn(?:ing|s)?|salary|revenue|make(?= [₹\d]))\b[: ]*(.*)", s)
+        income = re.search(r"\b(?:(?:monthly|annual) )?(?:income|earn(?:ing|s)?|salary|revenue|makes?(?= [₹\d])|(?:i|we) get(?= [₹\d]))\b[: ]*(.*)", s)
         if re.search(r"\bno income\b", s):
             propose(field if field in INCOME_FIELDS else "annual_income_inr", 0)
         elif income or re.fullmatch(r"(?:₹|rs\.? ?|inr ?)?.+ ?(?:lakhs?|lacs?|crores?|per month|a month|monthly|per year|a year|yearly|lpa|k pm)", s):
             amount = income[0] if income else s
             if "monthly" in s and "monthly" not in amount:
                 amount += " monthly"
-            propose(field if field in INCOME_FIELDS else "annual_income_inr", amount)
+            if re.search(r"\b(?:annual|yearly)\b", s) and not re.search(r"\b(?:annual|yearly)\b", amount):
+                amount += " yearly"
+            # A phrase like "I get 2 acres" is about land, not earnings.
+            if not re.search(rf"(?<![a-z])(?:{UNITS})(?!\w)", amount):
+                propose(field if field in INCOME_FIELDS else "annual_income_inr", None if pay_period_missing(amount) else amount)
 
-        land = re.search(rf"(?:^|\b(?:have|own|with|cultivate|holding is|पास|నాకు) )(.+?\s*(?:{UNITS}))(?!\w)", s)
+        land = re.search(rf"(?:^|\b(?:have|own|with|cultivate|on|get|holding is|पास|నాకు) )(.+?\s*(?:{UNITS}))(?!\w)", s)
         if land and (len(re.findall(rf"(?<![a-z])(?:{UNITS})(?!\w)", s)) > 1 or re.search(r"\b(?:or|between)\b", s)):
             propose(field if field in LAND_FIELDS else "land_holding_acres", None)
         elif land:
-            amount = re.split(r"\b(?:have|own|with|cultivate|holding is|पास|నాకు) ", land[1])[-1]
+            amount = re.split(r"\b(?:have|own|with|cultivate|on|get|holding is|पास|నాకు) ", land[1])[-1]
             propose(field if field in LAND_FIELDS else "land_holding_acres", amount)
             if re.search(r"\bi own ", s):
                 propose("land_ownership", True)
 
         if not relative:
-            age = re.search(r"\b(?:(?:my )?age(?: is|:)?|i am|i'm|im|aged|मेरी उम्र|నా వయస్సు) (.+)", s)
+            if re.fullmatch(r"i (?:just )?turned .+", s):
+                propose("age", s)
+                return
+            age = re.search(r"\b(?:(?:my )?age(?: is|:)?|i am|i'm|im|aged|meri umar|मेरी उम्र|నా వయస్సు) (.+)", s)
             quantity = age[1].removeprefix("a ") if age else s
             quantity = re.split(r" (?:years?|yrs?|saal|साल|ఏళ్లు)\b| (?:from|living|a |and |male|female)", quantity)[0]
             if (age or "years old" in s or "yrs old" in s) and number(quantity) is not None:
