@@ -444,3 +444,23 @@ input[type=checkbox] { accent-color: var(--primary); width: 16px; height: 16px; 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.preview-note { text-align: center; padding: .45rem 1rem; font-size: .85rem; background: #fff4d7; color: #634600; }
+.answer-hint { color: var(--muted); font-size: .92rem; margin: .35rem 0 .8rem; }
+.chat-messages-container > * { flex-shrink: 0; }
+.agent-question-card, .chat-inline-confirm-card { border-color: #a7cbb6; padding: 1rem; background: #f8fcf9; }
+.agent-question-text, .chat-inline-confirm-card h3 { font-size: 1.08rem; margin-top: .4rem; }
+.agent-question-card .btn-quick-reply { min-height: 44px; font-size: .95rem; }
+.change-diff-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .95rem; }
+.change-diff-row .field-name { font-size: .83rem; color: var(--muted); }
+.change-diff-row .revise, .skip-question { color: var(--primary); min-height: 42px; }
+.skip-question { padding-inline: .15rem; margin-top: .3rem; }
+.chat-next { display: flex; flex-wrap: wrap; gap: .5rem; }
+.scheme-questions { margin-top: .65rem; }
+@media (max-width: 600px) {
+  .chat-inline-confirm-card, .agent-question-card { margin-inline-start: 0; width: 100%; padding: .8rem; }
+  .chat-messages-container { max-height: 46dvh; padding: .75rem; }
+  .chat-input-bar { padding: .75rem; }
+  .chat-textarea { font-size: 1rem; }
+  #view-chat .workspace-subtitle { display: none; }
+  #view-chat .workspace-header { gap: .4rem; margin-bottom: .6rem; }
+}

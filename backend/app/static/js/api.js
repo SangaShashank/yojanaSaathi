@@ -71,10 +71,10 @@ class YojanaAPI {
   }
 
   // --- Messaging & Agent Chat ---
-  async sendMessage(caseId, message) {
+  async sendMessage(caseId, message, context = {}) {
     return this._request(`/api/cases/${encodeURIComponent(caseId)}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, ...context }),
     });
   }
 
@@ -82,8 +82,11 @@ class YojanaAPI {
     return this._request(`/api/cases/${encodeURIComponent(caseId)}/activity`);
   }
 
-  async getNextAgentQuestion(caseId) {
-    return this._request(`/api/cases/${encodeURIComponent(caseId)}/agent/next-question`);
+  async getNextAgentQuestion(caseId, schemeId = null, skipped = []) {
+    const query = new URLSearchParams();
+    if (schemeId) query.set('scheme_id', schemeId);
+    if (skipped.length) query.set('skip', skipped.join(','));
+    return this._request(`/api/cases/${encodeURIComponent(caseId)}/agent/next-question?${query}`);
   }
 
   // --- Citizen Profile & Confirmation ---
@@ -91,10 +94,10 @@ class YojanaAPI {
     return this._request(`/api/cases/${encodeURIComponent(caseId)}/profile`);
   }
 
-  async reviewProfile(caseId, decision, confirmationId, version) {
+  async reviewProfile(caseId, decision, confirmationId, version, context = {}) {
     return this._request(`/api/cases/${encodeURIComponent(caseId)}/profile/${decision}`, {
       method: 'POST',
-      body: JSON.stringify({ confirmation_id: confirmationId, expected_version: version }),
+      body: JSON.stringify({ confirmation_id: confirmationId, expected_version: version, ...context }),
     });
   }
 
@@ -257,9 +260,14 @@ class YojanaAPI {
     return this._request('/api/voice/languages');
   }
 
-  async uploadVoice(caseId, audioBlob, language = 'en', turnId = null) {
+  async uploadVoice(caseId, audioBlob, language = 'en', turnId = null, context = {}) {
     const formData = new FormData();
-    formData.append('audio', audioBlob, 'voice_recording.wav');
+    const type = audioBlob.type.split(';')[0];
+    const ext = { 'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/wav': 'wav' }[type] || 'webm';
+    formData.append('audio', audioBlob, 'recording.' + ext);
+    for (const [field, value] of Object.entries(context)) {
+      if (value) formData.append(field, value);
+    }
     formData.append('language', language);
     if (turnId) formData.append('turn_id', turnId);
     return this._request(`/api/cases/${encodeURIComponent(caseId)}/voice`, {

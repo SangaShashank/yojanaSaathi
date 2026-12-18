@@ -827,7 +827,7 @@ def test_fastapi_multi_scheme_endpoints(api_client, db_session):
     # 2. Stage and confirm a profile
     proposal = api_client.post(
         f"/api/cases/{case_id}/messages",
-        json={"message": "I am a 35 year old male farmer residing in Telangana with 3 acres land."},
+        json={"message": "I am a 35 year old male farmer residing in Telangana and I own 3 acres of land."},
     ).json()
     confirmed = api_client.post(
         f"/api/cases/{case_id}/profile/confirm",

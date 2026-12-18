@@ -11,7 +11,10 @@ Handles:
 """
 
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import datetime
+import math
+import unicodedata
+from typing import Any, Optional, Tuple
 
 
 # Known canonical Indian States and UTs
@@ -84,264 +87,289 @@ GENDER_MAP = {
 }
 
 
+
+KNOWN_STATES.update({
+    "telengana": "Telangana", "telangna": "Telangana", "తెలంగాణ": "Telangana",
+    "तेलंगाना": "Telangana", "आंध्र प्रदेश": "Andhra Pradesh", "ఆంధ్ర ప్రదేశ్": "Andhra Pradesh",
+    "tamilnadu": "Tamil Nadu", "orissa": "Odisha", "andaman and nicobar islands": "Andaman and Nicobar Islands",
+    "chandigarh": "Chandigarh", "puducherry": "Puducherry", "lakshadweep": "Lakshadweep",
+    "dadra and nagar haveli and daman and diu": "Dadra and Nagar Haveli and Daman and Diu",
+})
+STATE_CODES = {
+    "ap": "Andhra Pradesh", "ar": "Arunachal Pradesh", "as": "Assam", "br": "Bihar",
+    "cg": "Chhattisgarh", "ga": "Goa", "gj": "Gujarat", "hr": "Haryana", "hp": "Himachal Pradesh",
+    "jh": "Jharkhand", "ka": "Karnataka", "kl": "Kerala", "mp": "Madhya Pradesh", "mh": "Maharashtra",
+    "mn": "Manipur", "ml": "Meghalaya", "mz": "Mizoram", "nl": "Nagaland", "od": "Odisha",
+    "pb": "Punjab", "rj": "Rajasthan", "sk": "Sikkim", "tn": "Tamil Nadu", "ts": "Telangana",
+    "tg": "Telangana", "tr": "Tripura", "up": "Uttar Pradesh", "uk": "Uttarakhand",
+    "wb": "West Bengal", "dl": "Delhi", "jk": "Jammu and Kashmir", "la": "Ladakh",
+}
+OCCUPATION_MAP.update({
+    "kheti": "farmer", "kisaan": "farmer", "किसान": "farmer", "రైతు": "farmer",
+    "daily wage": "daily_wage_worker", "housewife": "homemaker", "homemaker": "homemaker",
+    "teacher": "teacher", "business": "business", "shopkeeper": "shopkeeper",
+    **{word: word for word in ("driver", "tailor", "carpenter", "plumber", "electrician", "mason",
+                               "vendor", "cook", "mechanic", "fisherman", "nurse", "cleaner", "maid")},
+    "labour": "laborer", "labour work": "laborer", "coolie": "daily_wage_worker", "mazdoor": "laborer",
+    "i grow crops": "farmer", "i work on a farm": "agricultural_laborer",
+    "i don't work": "unemployed", "no job": "unemployed", "self employed": "self_employed",
+    "government job": "central_or_state_govt_employee", "govt employee": "central_or_state_govt_employee",
+    "private job": "private_employee", "government employee": "central_or_state_govt_employee",
+    "income tax payer": "income_tax_payer", "pensioner": "pensioner",
+})
+GENDER_MAP.update({"महिला": "female", "पुरुष": "male", "మహిళ": "female", "పురుషుడు": "male"})
+BOOLEAN_FIELDS = {
+    "is_bpl", "land_ownership", "active_cultivation_status", "cultivates_land",
+    "mgnrega_or_eshram_or_pmjay_cardholder", "cultivates_notified_crop", "widow_status", "pregnancy_or_lactation_status",
+    "facing_violence_or_abuse_flag", "co_borrower_legal_heir", "twins_or_triplets_in_second_birth",
+}
+INCOME_FIELDS = {"annual_income_inr", "annual_family_income_inr"}
+LAND_FIELDS = {"land_acres", "land_holding_acres"}
+AGE_FIELDS = {"age", "girl_child_age", "groom_age"}
+DATE_FIELDS = {"land_record_date", "lmp_date"}
+
+# The same choices drive the buttons and interpretation of typed replies.
+CHOICES = {
+    "gender": {"Female": "female", "Male": "male", "Transgender": "transgender", "Other": "other"},
+    "residence_type": {"Village": "rural", "Town or city": "urban"},
+    "occupation": {s.title(): v for s, v in OCCUPATION_MAP.items() if s in
+                   {"farmer", "daily wage worker", "student", "homemaker", "unemployed", "weaver"}},
+    "occupation_type": {
+        "Landowner": "landowner", "Joint owner": "joint_landowner", "I farm my own land": "landowning_farmer",
+        "Tenant farmer": "tenant_farmer", "Registered tenant with lease": "registered_tenant_farmer_with_lease_deed",
+        "Verbal lease": "oral_lessee", "Dairy or fishery worker": "dairy_or_fishery_worker",
+        "SHG or JLG member": "shg_or_jlg_member", "None of these": "other",
+    },
+    "land_or_tenancy_status": {"Owner": "landowner", "Tenant": "tenant_farmer", "Sharecropper": "sharecropper", "Neither": "other"},
+    "community": {"SC": "sc", "ST": "st", "BC": "bc", "EBC": "ebc", "General": "general", "Minority": "minority"},
+    "category": {"Senior citizen (57+)": "senior_citizen_57_plus", "Widow": "widow", "Person with a disability": "disabled",
+                 "Single woman": "single_woman", "Weaver": "weaver", "Toddy tapper": "toddy_tapper",
+                 "Beedi worker": "beedi_worker", "AIDS, dialysis or filaria patient": "aids_dialysis_filaria_patient",
+                 "None of these": "other"},
+    "guardian_relationship": {"Parent": "parent", "Legal guardian": "legal_guardian", "Neither": "other"},
+    "farmer_id_status": {"Yes": "registered", "No": "not_registered"},
+    "land_verification_source": {"Yes": "bhu_bharati_portal", "No": "not_verified"},
+    "crop_season": {"Kharif": "kharif", "Rabi": "rabi", "Other": "other"},
+    "enrollment_type": {"Yes": "voluntary", "No": "compulsory"},
+    "marriage_status": {"Upcoming": "pending", "Recently married": "recently_completed",
+                        "Married earlier": "married", "No plans": "unmarried", "Widowed": "widowed", "Divorced": "divorced"},
+    "delivery_location_type": {"Government hospital or PHC": "government_hospital_or_phc",
+                               "Private hospital": "private_hospital", "Home": "home", "Other": "other"},
+}
+SYNONYMS = {
+    "gender": GENDER_MAP,
+    "residence_type": {"city": "urban", "town": "urban", "gaon": "rural", "गाँव": "rural", "గ్రామం": "rural"},
+    "community": {"scheduled caste": "sc", "scheduled tribe": "st", "obc": "bc", "sc/st": "sc_st"},
+    "category": {"senior citizen": "senior_citizen_57_plus", "widowed": "widow"},
+    "occupation_type": {"owner": "landowner", "tenant": "tenant_farmer", "land owner": "landowner"},
+    "land_or_tenancy_status": {"land owner": "landowner"},
+    "guardian_relationship": {"mother": "mother", "father": "father", "mom": "mother", "dad": "father"},
+    "farmer_id_status": {"active": "registered", "unregistered": "not_registered"},
+    "land_verification_source": {"bhu bharati": "bhu_bharati_portal", "bhu bharathi": "bhu_bharati_portal"},
+    "marriage_status": {"single": "unmarried", "widow": "widowed", "not married": "unmarried",
+                        "just married": "recently_completed", "getting married": "pending", "separated": "separated"},
+    "delivery_location_type": {"government": "government_hospital_or_phc", "govt hospital": "government_hospital_or_phc",
+                               "government hospital": "government_hospital_or_phc", "phc": "government_hospital_or_phc",
+                               "private": "private_hospital"},
+}
+
+
+def clean_text(val):
+    text = str(val).strip().casefold().replace("’", "'").rstrip(".!। ")
+    return " ".join("".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text).split())
+
+
+SMALL = {word: n for n, word in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+)}
+SMALL.update({word: n * 10 for n, word in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)})
+for words in ("शून्य एक दो तीन चार पांच छह सात आठ नौ दस", "సున్నా ఒకటి రెండు మూడు నాలుగు ఐదు ఆరు ఏడు ఎనిమిది తొమ్మిది పది",
+              "shunya ek do teen char paanch chhe saat aath nau das"):
+    SMALL.update({word: n for n, word in enumerate(words.split())})
+SMALL.update({"half": .5, "dedh": 1.5, "डेढ़": 1.5, "ढाई": 2.5, "dhai": 2.5, "ఒక": 1})
+SCALES = {
+    **dict.fromkeys("hundred सौ".split(), 100),
+    **dict.fromkeys("k thousand thousands hazar hazaar हजार हज़ार వేలు వేల".split(), 1000),
+    **dict.fromkeys("l lakh lakhs lac lacs लाख లక్ష లక్షలు".split(), 100000),
+    **dict.fromkeys("cr crore crores करोड़ కోట్లు".split(), 10000000),
+}
+UNITS = r"acres?|ac|ekad|ekars?|एकड़|ఎకరాలు|hectares?|ha|guntas?|cents?"
+MONTHLY = r"monthly|p\.?m\.?|(?:per |a |each |every |/\s*)?month|a month|mahina|mahine|महीना|महीने|मासिक|నెలకు"
+ANNUAL = r"annual(?:ly)?|yearly|(?:per |a |each |every |/\s*)?year|p\.?a\.?|सालाना|సంవత్సరానికి"
+
+
+def number(text):
+    """Read a complete quantity. Never take the first digits from a larger reply."""
+    text = re.sub(r"^(?:about|around|approx(?:imately)?|nearly|roughly|लगभग)\s+", "", text)
+    text = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", text)
+    text = re.sub(r"(?<=\d)(?=[a-z])", " ", text)
+    text = text.replace("½", " and half").replace("and a half", "and half")
+    if text.startswith("a half"):
+        text = text[2:]
+    tokens = text.split()
+    total = part = 0
+    last = None
+    scale_limit = math.inf
+    for t in tokens:
+        if t == "and" and last is not None and last != "and":
+            last = "and"
+            continue
+        if t in SCALES:
+            scale = SCALES[t]
+            if not part or scale >= scale_limit or last in ("scale", "and", "hundred"):
+                return None
+            if scale == 100:
+                part *= scale
+                last = "hundred"
+            else:
+                total += part * scale
+                scale_limit = scale
+                part = 0
+                last = "scale"
+            continue
+        if t in SMALL:
+            n = SMALL[t]
+        elif re.fullmatch(r"(?:\d+|\d{1,3}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+)(?:\.\d+)?|\.\d+", t):
+            n = float(t.replace(",", ""))
+        elif t in ("1/2", "1/4", "3/4"):
+            n = {"1/2": .5, "1/4": .25, "3/4": .75}[t]
+        else:
+            return None
+        if last == "digit" and not (n < 1 or (t in SMALL and 0 < n < 10 and part % 100 in range(20, 100, 10))):
+            return None
+        if last == "and" and part % 100 and n >= 1:
+            return None
+        part += n
+        last = "digit"
+    value = total + part
+    return value if last not in (None, "and") and math.isfinite(value) else None
+
+
 def normalize_income(val: Any) -> Tuple[Optional[float], bool]:
-    """
-    Normalizes annual income representation to numeric INR.
-    
-    Examples:
-        "₹2 lakh" -> (200000.0, False)
-        "2 lakh" -> (200000.0, False)
-        "Rs. 2,00,000" -> (200000.0, False)
-        "1.8 lakh" -> (180000.0, False)
-        "about two" -> (None, True)  # Ambiguous
-    
-    Returns:
-        (normalized_value, is_ambiguous)
-    """
     if val is None:
         return None, False
-
-    if isinstance(val, (int, float)):
-        if val < 0:
-            return None, False
-        # Direct small number like 2 or 5 without lakh/k could be ambiguous
-        if 0 < val <= 20:
-            return None, True
-        return float(val), False
-
-    s = str(val).strip().lower()
-
-    # Clean currency symbols
-    s = s.replace("₹", "").replace("rs.", "").replace("rs", "").replace("inr", "").replace(",", "").strip()
-
-    # Check for ambiguous vague phrases like "about two", "two", "around 2" without unit
-    vague_number_words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
-    for word, num in vague_number_words.items():
-        if re.search(rf"\b(about|around|approx|nearly)?\s*{word}\b", s) and not any(u in s for u in ["lakh", "lac", "crore", "thousand", "k"]):
-            return None, True
-
-    # Check for Crore
-    crore_match = re.search(r"([\d\.]+)\s*(?:crore|cr)", s)
-    if crore_match:
-        try:
-            return float(crore_match.group(1)) * 10000000.0, False
-        except ValueError:
-            return None, True
-
-    # Check for Lakh
-    lakh_match = re.search(r"([\d\.]+)\s*(?:lakh|lakhs|lac|lacs|l)", s)
-    if lakh_match:
-        try:
-            return float(lakh_match.group(1)) * 100000.0, False
-        except ValueError:
-            return None, True
-
-    # Check for Thousand / k
-    thousand_match = re.search(r"([\d\.]+)\s*(?:thousand|thousands|k)", s)
-    if thousand_match:
-        try:
-            return float(thousand_match.group(1)) * 1000.0, False
-        except ValueError:
-            return None, True
-
-    # Raw digits (e.g. "200000")
-    pure_num_match = re.search(r"^[\d\.]+$", s)
-    if pure_num_match:
-        try:
-            num = float(s)
-            # If someone entered "2" as income without units, that is ambiguous
-            if 0 < num <= 20:
-                return None, True
-            return num, False
-        except ValueError:
-            return None, True
-
-    return None, True
+    s = clean_text(val)
+    if s in {"nothing", "no income", "none", "nil", "zero", "i don't earn", "i have no income", "we have no income"}:
+        return 0.0, False
+    monthly = re.search(rf"(?:{MONTHLY})(?!\w)", s)
+    yearly = re.search(rf"(?:{ANNUAL})(?!\w)", s)
+    if monthly and yearly:
+        return None, True
+    s = re.sub(rf"(?:{MONTHLY}|{ANNUAL})(?!\w)", " ", s)
+    s = re.sub(r"₹|\brs\.?|\binr|rupees?|रुपये|రూపాయలు|/-$", " ", s)
+    s = re.sub(r"^(?:(?:my|our|i|we|family|income|salary|is|earn|earning|make|of|get|actual|total|about)\s+)+", "", s.strip())
+    amount = number(s.strip())
+    if amount is None or (0 < amount <= 20 and not (monthly or yearly or re.search(r"₹|rupees?|rs\.?", clean_text(val)))):
+        return None, True
+    amount *= 12 if monthly else 1
+    return (round(float(amount), 2), False) if amount < 1e15 else (None, True)
 
 
 def normalize_land_acres(val: Any) -> Tuple[Optional[float], bool]:
-    """
-    Normalizes land holding to acres.
-    
-    Examples:
-        "3 acres" -> (3.0, False)
-        "3 acre" -> (3.0, False)
-        "3 ac" -> (3.0, False)
-        "5.5 acres" -> (5.5, False)
-        3 -> (3.0, False)
-    
-    Returns:
-        (normalized_value, is_ambiguous)
-    """
     if val is None:
         return None, False
-
-    if isinstance(val, (int, float)):
-        if val < 0:
-            return None, False
-        return float(val), False
-
-    s = str(val).strip().lower()
-
-    # Ambiguous phrases like "I have five" without land/acre unit
-    if re.search(r"^(?:about|around|approx)?\s*(?:five|four|three|two|one|six|seven|eight|ten)\s*$", s):
+    s = clean_text(val)
+    s = re.sub(r"^(?:i (?:have|own|cultivate)|about|around)\s+", "", s)
+    match = re.fullmatch(rf"(.+?)\s*({UNITS})(?: of (?:agricultural )?land)?", s)
+    if not match and not re.fullmatch(r"\d+(?:\.\d+)?", s):
         return None, True
+    amount = number(match[1].strip() if match else s)
+    if amount is None:
+        return None, True
+    unit = match[2] if match else ""
+    if unit.startswith("h"):
+        amount = round(amount * 2.47105, 2)
+    elif unit.startswith("gunta"):
+        amount /= 40
+    elif unit.startswith("cent"):
+        amount /= 100
+    return (float(amount), False) if amount < 1e15 else (None, True)
 
-    # Match acres / ac / acre
-    acre_match = re.search(r"([\d\.]+)\s*(?:acres?|ac\b|ekad|ekars?)", s)
-    if acre_match:
+
+def normalize_age(val):
+    if val is None:
+        return None, False
+    s = re.sub(r"^(?:(?:my )?age(?: is|:)?|i am|i'm|im|aged|मेरी उम्र|నా వయస్సు)\s*", "", clean_text(val))
+    s = re.sub(r"\s*(?:years?|yrs?|yo|y/o|saal|साल|वर्ष|ఏళ్లు|సంవత్సరాలు)(?: old| है)?$", "", s)
+    n = number(s)
+    return (int(n), False) if n is not None and n <= 125 and n == int(n) else (None, True)
+
+
+def normalize_date(val):
+    s = re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", clean_text(val))
+    s = re.sub(r"[,./ -]+", " ", s).replace("sept ", "sep ")
+    for fmt in ("%Y %m %d", "%d %m %Y", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y"):
         try:
-            return float(acre_match.group(1)), False
+            date = datetime.strptime(s, fmt).date()
+            if date > datetime.now().date():
+                return None, True
+            return date.isoformat(), False
         except ValueError:
-            return None, True
-
-    # Match hectares (1 hectare = 2.47105 acres)
-    hec_match = re.search(r"([\d\.]+)\s*(?:hectares?|ha\b)", s)
-    if hec_match:
-        try:
-            return round(float(hec_match.group(1)) * 2.47105, 2), False
-        except ValueError:
-            return None, True
-
-    # Raw numeric
-    try:
-        num = float(s)
-        if num >= 0:
-            return num, False
-    except ValueError:
-        pass
-
+            continue
     return None, True
 
 
-def normalize_age(val: Any) -> Tuple[Optional[int], bool]:
-    """
-    Normalizes citizen age.
-    Valid range: 0 to 125.
-    """
-    if val is None:
-        return None, False
-
-    if isinstance(val, int):
-        if 0 <= val <= 125:
-            return val, False
-        return None, False
-
-    if isinstance(val, float):
-        ival = int(val)
-        if 0 <= ival <= 125:
-            return ival, False
-        return None, False
-
-    s = str(val).strip().lower()
-    match = re.search(r"(\d{1,3})\s*(?:years?|yrs?|yr|age)?", s)
-    if match:
-        try:
-            age = int(match.group(1))
-            if 0 <= age <= 125:
-                return age, False
-        except ValueError:
-            pass
-
-    return None, True
+def normalize_state(val):
+    s = clean_text(val)
+    s = re.sub(r"^(?:i am from|i'm from|i live in|from|my state is|in)\s+", "", s)
+    state = KNOWN_STATES.get(s) or STATE_CODES.get(s.replace(".", ""))
+    return state, state is None
 
 
-def normalize_state(val: Any) -> Tuple[Optional[str], bool]:
-    """
-    Normalizes state name to canonical form if known.
-    """
-    if not val:
-        return None, False
-
-    s = str(val).strip().lower()
-    if s in KNOWN_STATES:
-        return KNOWN_STATES[s], False
-
-    # Title-case fallback if string
-    cleaned = str(val).strip().title()
-    return cleaned, False
+def normalize_occupation(val):
+    s = clean_text(val)
+    return OCCUPATION_MAP.get(s, s), False
 
 
-def normalize_occupation(val: Any) -> Tuple[Optional[str], bool]:
-    """
-    Normalizes occupation to supported canonical domain values.
-    """
-    if not val:
-        return None, False
-
-    s = str(val).strip().lower()
-    if s in OCCUPATION_MAP:
-        return OCCUPATION_MAP[s], False
-
-    return s, False
-
-
-def normalize_boolean(val: Any) -> Tuple[Optional[bool], bool]:
-    """
-    Normalizes boolean facts.
-    """
-    if val is None:
-        return None, False
-
-    if isinstance(val, bool):
-        return val, False
-
-    s = str(val).strip().lower()
-    if s in ["true", "yes", "y", "1"]:
+def normalize_boolean(val):
+    s = clean_text(val).replace(",", "")
+    if s in {"true", "yes", "y", "1", "yeah", "yep", "yes i do", "yes i am", "yes it is", "i do", "i have", "i am", "yes i have",
+             "haan", "ha", "han", "ji haan", "हाँ", "हां", "जी हाँ", "है", "అవును", "ఉంది", "avunu"}:
         return True, False
-    if s in ["false", "no", "n", "0"]:
+    if s in {"false", "no", "n", "0", "nope", "never", "i don't", "i do not", "i'm not", "no i don't", "no i do not", "not at all", "no i am not",
+             "nahi", "nahin", "नहीं", "नही", "नहीं है", "లేదు", "కాదు", "ledu", "kaadu"}:
         return False, False
-
     return None, True
 
 
 def normalize_field(field_name: str, value: Any) -> Tuple[Any, bool]:
-    """
-    Dispatches normalization for a specific CitizenProfile field.
-    
-    Returns:
-        (normalized_value, is_ambiguous)
-    """
-    if value is None:
-        return None, False
-
-    if field_name in ["annual_income_inr", "annual_family_income_inr"]:
+    if value is None or isinstance(value, (list, dict)):
+        return None, True
+    s = clean_text(value)
+    if s in {"", "unknown", "not sure", "i don't know", "skip", "idk", "maybe", "n/a"}:
+        return None, True
+    if field_name in INCOME_FIELDS:
         return normalize_income(value)
-
-    if field_name in ["land_acres", "land_holding_acres"]:
-        return normalize_land_acres(value)
-
-    if field_name in ["age", "groom_age", "girl_child_age"]:
+    if field_name in LAND_FIELDS:
+        # The question supplies acres when someone replies with just a quantity.
+        quantity = number(re.sub(r"^i (?:have|own|cultivate) ", "", s))
+        return normalize_land_acres(value if quantity is None else quantity)
+    if field_name in AGE_FIELDS:
         return normalize_age(value)
-
+    if field_name in DATE_FIELDS:
+        return normalize_date(value)
+    if field_name in {"registration_days_after_lmp", "existing_ssy_accounts_count"}:
+        s = re.sub(r"\s*(?:days?|accounts?)$", "", s)
+        n = 0 if s in ("none", "no", "nil", "no accounts") else number(s)
+        return (int(n), False) if n is not None and n == int(n) and n <= 10000 else (None, True)
     if field_name == "state":
         return normalize_state(value)
-
-    if field_name in ["occupation", "occupation_type"]:
-        return normalize_occupation(value)
-
-    if field_name == "gender":
-        s = str(value).strip().lower()
-        if s in GENDER_MAP:
-            return GENDER_MAP[s], False
-        return s, False
-
-    if field_name in [
-        "is_bpl",
-        "land_ownership",
-        "active_cultivation_status",
-        "cultivates_land",
-        "cultivates_notified_crop",
-        "widow_status",
-        "pregnancy_or_lactation_status",
-        "facing_violence_or_abuse_flag",
-        "co_borrower_legal_heir",
-        "twins_or_triplets_in_second_birth",
-    ]:
+    if field_name in BOOLEAN_FIELDS:
         return normalize_boolean(value)
-
-    # For other string fields, clean whitespace
-    if isinstance(value, str):
-        return value.strip(), False
-
-    return value, False
+    if field_name in CHOICES:
+        if not isinstance(value, (str, bool)):
+            return None, True
+        choices = CHOICES[field_name]
+        if "Yes" in choices:
+            flag, unclear = normalize_boolean(value)
+            if not unclear:
+                return choices["Yes" if flag else "No"], False
+        for label, canonical in choices.items():
+            if s in (label.casefold(), canonical, canonical.replace("_", " ")):
+                return canonical, False
+        if s in SYNONYMS.get(field_name, {}):
+            return SYNONYMS[field_name][s], False
+        if field_name == "occupation" and isinstance(value, str) and not any(c.isdigit() for c in s):
+            return normalize_occupation(value)
+        return None, True
+    return (value.strip(), False) if isinstance(value, str) else (None, True)

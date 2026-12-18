@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -37,7 +38,7 @@ from backend.app.services.scheme_loader import get_scheme
 DISCLAIMER = "NOT AN OFFICIAL GOVERNMENT FORM OR GOVERNMENT SUBMISSION"
 REFERENCE_DISCLAIMER = "NOT AN OFFICIAL GOVERNMENT FORM"
 PREPARATION_NOTICE = "Prepared by Yojana Saathi for pre-submission verification and CSC/VLE assistance."
-OUTPUT_ROOT = Path(__file__).resolve().parents[2] / "storage" / "handoff_packages"
+OUTPUT_ROOT = Path(os.getenv("YOJANA_STORAGE") or Path(__file__).resolve().parents[2] / "storage") / "handoff_packages"
 
 
 class PreSubmissionBlockedError(ValueError):

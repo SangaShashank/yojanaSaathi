@@ -8,9 +8,11 @@ Unified backend entry points for:
 - Synchronization with AgentState and recomputing gaps
 """
 
-import logging
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, Optional
 from backend.app.agent.state import AgentState, Contradiction, StageEnum
+from backend.app.profile.intake import HINTS, STANDARD_QUESTIONS, field_label
+from backend.app.profile.normalizer import INCOME_FIELDS, LAND_FIELDS, clean_text, number
 from backend.app.profile.confirmation import ConfirmationManager
 from backend.app.profile.extractor import ProfileExtractor
 from backend.app.profile.patcher import ProfilePatcher
@@ -20,8 +22,6 @@ from backend.app.profile.schemas import (
     ProfilePatch,
     SUPPORTED_PROFILE_FIELDS,
 )
-
-logger = logging.getLogger(__name__)
 
 
 class ProfileCoordinator:
@@ -33,7 +33,8 @@ class ProfileCoordinator:
         self.extractor = extractor or ProfileExtractor()
 
     def process_user_message(
-        self, state: AgentState, message: str, *, allow_inline_decisions: bool = True
+        self, state: AgentState, message: str, *, allow_inline_decisions: bool = True,
+        answer_field: Optional[str] = None, review_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Processes an incoming user message:
@@ -43,7 +44,21 @@ class ProfileCoordinator:
         4. Maintains conversation context.
         """
         clean_msg = message.strip()
-        lower_msg = clean_msg.lower()
+        lower_msg = clean_text(clean_msg)
+        pending = state.pending_confirmation or {}
+        if review_id and pending.get("confirmation_id") != review_id:
+            raise ValueError("Your answers changed. Please check the latest details.")
+        if answer_field and answer_field not in SUPPORTED_PROFILE_FIELDS:
+            raise ValueError("Please reopen the question.")
+        if not answer_field and review_id and len(pending.get("changes", [])) == 1:
+            if re.match(r"^(?:actually|sorry|no,|correction|i meant|make that)\s", lower_msg):
+                answer_field = pending["changes"][0]["field"]
+        if answer_field:
+            context = [{"speaker": "agent", "field": answer_field, "text": STANDARD_QUESTIONS[answer_field]}]
+        elif pending:
+            context = []
+        else:
+            context = state.conversation_history[-2:]
 
         # Record message in conversation history
         state.conversation_history.append({
@@ -65,11 +80,11 @@ class ProfileCoordinator:
                 "नहीं", "ना", "रद्द करें", "गलत है",
                 "కాదు", "రద్దు చేయండి", "తప్పు", "వద్దు",
             ]
-            if lower_msg in confirm_keywords or lower_msg in reject_keywords:
+            if not answer_field and (lower_msg in confirm_keywords or lower_msg in reject_keywords):
                 if not allow_inline_decisions:
                     return {
                         "status": "CONFIRMATION_REQUIRED",
-                        "message": "Review the proposed facts and use Confirm or Reject.",
+                        "message": "Use the buttons below to save or discard these answers.",
                         "confirmation_required": True,
                         "changes": state.pending_confirmation["changes"],
                     }
@@ -77,13 +92,24 @@ class ProfileCoordinator:
                     return self.confirm_pending_profile(state)
                 return self.reject_pending_profile(state)
 
+        if lower_msg in {"hi", "hello", "hey", "help", "namaste", "नमस्ते", "నమస్కారం"}:
+            return {"status": "GREETING", "message": "Tell me about yourself, or choose an answer below. You can skip any question."}
+
         # 2. Extract structured profile facts using extractor
         extraction = self.extractor.extract(
             text=clean_msg,
             current_profile=state.profile,
             unresolved_fields=state.missing_information,
-            conversation_context=state.conversation_history,
+            conversation_context=context,
         )
+
+        # A reply may contain both a clear fact and a detail that needs clarification.
+        unclear = next((f for f in extraction.ambiguous_fields if f in SUPPORTED_PROFILE_FIELDS), None)
+        help_text = HINTS.get(unclear or answer_field, "Try one of the choices or use your own words.")
+        if unclear in INCOME_FIELDS:
+            help_text = "Is that amount in rupees, thousands or lakhs? You can say two lakh a year."
+        if unclear in LAND_FIELDS and not answer_field:
+            help_text = "What does that number refer to? For example, say five acres or five years old."
 
         # Track ambiguous fields
         if extraction.ambiguous_fields:
@@ -93,7 +119,16 @@ class ProfileCoordinator:
 
         # 3. If facts were extracted, create a field-level patch & pending confirmation
         if extraction.changes:
-            patch = ProfilePatcher.create_patch(extraction.changes)
+            changes = dict(pending.get("raw_patch", {})) if review_id else {}
+            for key, value in extraction.changes.items():
+                for aliases in (INCOME_FIELDS, LAND_FIELDS):
+                    if key in aliases:
+                        for old in aliases:
+                            changes.pop(old, None)
+                changes[key] = value
+            patch = self._prepare_patch(state, changes)
+            if not patch.changes:
+                return self._unchanged(state)
             confirmation = ConfirmationManager.create_pending_confirmation(
                 current_profile=state.profile, patch=patch
             )
@@ -121,23 +156,52 @@ class ProfileCoordinator:
                 "changes": [c.model_dump() for c in confirmation.changes],
                 "ambiguous_fields": extraction.ambiguous_fields,
                 "needs_confirmation": True,
+                "message": (f"I still need help with {field_label(unclear).lower()}. " + help_text
+                            if unclear else "Message processed."),
             }
 
         # 4. If only ambiguity or no facts found
         if extraction.ambiguous_fields:
+            options = []
+            if unclear in INCOME_FIELDS:
+                amount = number(re.sub(r"^(?:(?:my |our )?(?:income|salary)(?: is)?|i earn) ", "", lower_msg))
+                if amount is not None and 0 < amount <= 20:
+                    options = [f"{amount:g} lakh a year", f"{amount:g} thousand a month", f"{amount:g} thousand a year"]
             return {
                 "status": "AMBIGUOUS_INPUT",
+                "clarification_options": options,
                 "confirmation_required": False,
                 "ambiguous_fields": extraction.ambiguous_fields,
-                "message": f"Could not determine exact value for {extraction.ambiguous_fields}. Please clarify.",
+                "message": help_text,
             }
 
         return {
             "status": "NO_FACTS_EXTRACTED",
             "confirmation_required": False,
             "ambiguous_fields": [],
-            "message": "No profile facts detected in input.",
+            "message": "Could you clarify? " + help_text,
         }
+
+    @staticmethod
+    def _prepare_patch(state, changes):
+        # Use an existing alias if present so a correction cannot leave two different incomes.
+        normalized = {}
+        for key, value in changes.items():
+            aliases = next((group for group in (LAND_FIELDS, INCOME_FIELDS) if key in group), {key})
+            targets = aliases.intersection(state.profile) or {key}
+            for target in sorted(targets):
+                if state.profile.get(target) != value:
+                    normalized[target] = value
+        return ProfilePatch(changes=normalized)
+
+    @staticmethod
+    def _unchanged(state):
+        if state.pending_confirmation:
+            return {"status": "CONFIRMATION_REQUIRED", "confirmation_required": True,
+                    "changes": state.pending_confirmation["changes"],
+                    "message": "Your earlier answers are still waiting for review. Discard them to start again."}
+        return {"status": "UNCHANGED", "confirmation_required": False,
+                "message": "That’s already saved. You can continue."}
 
     def confirm_pending_profile(self, state: AgentState) -> Dict[str, Any]:
         """
@@ -211,7 +275,12 @@ class ProfileCoordinator:
         if field not in SUPPORTED_PROFILE_FIELDS:
             raise ValueError(f"Field '{field}' is not supported in CitizenProfile schema.")
 
-        patch = ProfilePatcher.create_patch({field: value})
+        parsed = ProfilePatcher.create_patch({field: value})
+        if not parsed.changes:
+            raise ValueError(HINTS.get(field, f"Please check your answer. {STANDARD_QUESTIONS[field]}"))
+        patch = self._prepare_patch(state, parsed.changes)
+        if not patch.changes:
+            return self._unchanged(state)
         confirmation = ConfirmationManager.create_pending_confirmation(
             current_profile=state.profile, patch=patch
         )

@@ -177,6 +177,12 @@ const I18N = {
 // =========================================================================
 class AppState {
   constructor() {
+    this.question = null;
+    this.skipped = new Set();
+    this.focusScheme = null;
+    this.reviewId = null;
+    this.busy = false;
+    this.promptRequest = 0;
     this.caseId = null;
     this.caseData = null;
     this.profile = null;
@@ -218,6 +224,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   bindRecoveryActions();
   bindModals();
   applyLanguage(state.language);
+  document.getElementById('chat-results').onclick = checkSchemes;
+  await Promise.all([loadSchemesCatalog(), populateFieldsSelect()]);
 
   // If a case ID was passed or stored in localStorage, restore it
   const storedCaseId = state.caseId || localStorage.getItem('yojana_case_id');
@@ -234,8 +242,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateCaseHeaderBadge();
   }
 
-  // Preload scheme catalog in background
-  loadSchemesCatalog();
+
 });
 
 function initUrlParams() {
@@ -336,6 +343,7 @@ function switchView(viewName) {
   });
 
   // Trigger view-specific refreshes
+  if (viewName === 'chat' && state.caseId) promptNextAgentQuestion();
   if (viewName === 'profile') renderProfileView();
   else if (viewName === 'schemes') renderSchemesView();
   else if (viewName === 'applications') renderApplicationsView();
@@ -353,6 +361,9 @@ function switchView(viewName) {
 function applyLanguage(lang) {
   state.language = lang;
   const dict = I18N[lang] || I18N.en;
+  document.getElementById('chat-results').textContent = words().results;
+  if (state.question) renderAgentQuestionCard(state.question);
+  else if (state.reviewId && state.profile?.pending_confirmation) promptNextAgentQuestion();
   document.documentElement.lang = lang;
 
   document.querySelectorAll('[data-i18n]').forEach(el => {
@@ -416,7 +427,7 @@ function bindHeaderControls() {
   if (vleSyncBtn) vleSyncBtn.addEventListener('click', async () => {
     if (state.caseId) {
       await refreshCaseState();
-      showToast('Case state synchronized with PostgreSQL', 'success');
+      showToast('Case updated', 'success');
     }
   });
 }
@@ -477,7 +488,7 @@ function updateCaseHeaderBadge() {
 // =========================================================================
 async function createNewCase(goal) {
   try {
-    const res = await window.api.createCase(goal || "Identify applicable welfare schemes and orchestrate readiness");
+    const res = await window.api.createCase(goal || 'Find schemes for me');
     state.caseId = res.case_id;
     state.caseData = res;
     localStorage.setItem('yojana_case_id', state.caseId);
@@ -487,6 +498,7 @@ async function createNewCase(goal) {
     
     // Clear chat and add welcome
     clearChatMessages();
+    state.focusScheme = matchScheme(goal);
     addChatMessage('agent', I18N[state.language].welcome_chat_msg);
 
     await refreshCaseState();
@@ -521,7 +533,8 @@ async function loadCase(caseId, key) {
     showToast(`Loaded Case #${caseId.slice(0, 8)}`, 'success');
 
     await refreshCaseState();
-    switchView('profile');
+    state.focusScheme = sessionStorage.getItem('yojana_focus_' + caseId) || matchScheme(caseData.goal);
+    switchView(state.mode === 'vle' ? 'profile' : 'chat');
   } catch (err) {
     showToast(`Could not load case '${caseId}': ${err.message}`, 'error');
     throw err;
@@ -531,6 +544,7 @@ async function loadCase(caseId, key) {
 async function refreshCaseState() {
   if (!state.caseId) return;
   try {
+    const current = state.caseId;
     const [caseData, profileData, schemesData, appsData] = await Promise.all([
       window.api.getCase(state.caseId),
       window.api.getProfile(state.caseId),
@@ -538,9 +552,14 @@ async function refreshCaseState() {
       window.api.getApplications(state.caseId).catch(() => ({ applications: [] })),
     ]);
 
+    if (state.caseId !== current) return;
     state.caseData = caseData;
     state.profile = profileData;
+    state.reviewId = profileData.pending_confirmation?.confirmation_id || null;
     state.evaluations = schemesData.schemes || [];
+    for (const sid of state.selectedSchemeIds) {
+      if (!state.evaluations.some(s => s.scheme_id === sid && s.selectable)) state.selectedSchemeIds.delete(sid);
+    }
     
     // Rebuild applications map
     state.applications = {};
@@ -599,7 +618,7 @@ function bindChatControls() {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const text = textarea.value.trim();
-      if (!text) return;
+      if (!text || state.busy || state.isRecording) return;
 
       if (!state.caseId) {
         showToast("Please start or open a case first.", "warning");
@@ -612,7 +631,7 @@ function bindChatControls() {
     });
 
     textarea.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         form.dispatchEvent(new Event('submit'));
       }
@@ -620,42 +639,117 @@ function bindChatControls() {
   }
 }
 
-async function sendUserMessage(text) {
+const chatLabels = {
+  en: {check: 'Does this look right?', save: 'Yes, save', discard: 'Discard', edit: 'Change', saved: 'Saved', skip: 'Skip for now', listen: 'Listen', yes: 'Yes', no: 'No', results: 'Check schemes', help: 'You can type a correction before saving.'},
+  hi: {check: 'क्या यह सही है?', save: 'हाँ, सेव करें', discard: 'हटाएँ', edit: 'बदलें', saved: 'सेव हो गया', skip: 'अभी छोड़ें', listen: 'सुनें', yes: 'हाँ', no: 'नहीं', results: 'योजनाएँ देखें', help: 'सेव करने से पहले आप जवाब बदल सकते हैं।'},
+  te: {check: 'ఈ వివరాలు సరైనవేనా?', save: 'అవును, సేవ్ చేయి', discard: 'తీసివేయి', edit: 'మార్చు', saved: 'సేవ్ అయింది', skip: 'ఇప్పుడు దాటవేయి', listen: 'వినండి', yes: 'అవును', no: 'కాదు', results: 'పథకాలు చూడండి', help: 'సేవ్ చేసే ముందు మీ జవాబును మార్చవచ్చు.'}
+};
+function words() { return chatLabels[state.language] || chatLabels.en; }
+function fieldMeta(key) { return cachedProfileFields.find(f => f.name === key); }
+function fieldName(key) { return fieldMeta(key)?.label || displayStatus(key); }
+function factValue(key, value) {
+  if (value == null) return '';
+  if (typeof value === 'boolean') return value ? words().yes : words().no;
+  if (key.endsWith('income_inr')) return '₹' + Number(value).toLocaleString('en-IN');
+  if (['land_acres', 'land_holding_acres'].includes(key)) return value + (Number(value) === 1 ? ' acre' : ' acres');
+  if (key.endsWith('_date') && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return new Date(value + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  const label = Object.entries(fieldMeta(key)?.choices || {}).find(([, v]) => v === value)?.[0];
+  return label || String(value).replaceAll('_', ' ');
+}
+
+function answerContext() {
+  return {answer_field: state.question?.field || null, review_id: state.reviewId || null};
+}
+function interviewContext() {
+  return {scheme_id: state.focusScheme, skipped: [...state.skipped]};
+}
+function endPrompt() {
+  state.question = null;
+  document.querySelectorAll('#chat-messages .agent-question-card, #chat-messages .chat-inline-confirm-card, .chat-next').forEach(el => el.remove());
+}
+function setChatBusy(busy) {
+  state.busy = busy;
+  document.querySelectorAll('#chat-messages button, #btn-voice-mic, #btn-chat-send, #chat-results, #btn-send-transcript').forEach(btn => { btn.disabled = busy; });
+}
+
+async function sendUserMessage(text, context = answerContext()) {
+  if (state.busy || state.isRecording) return;
+  const caseId = state.caseId;
+  document.getElementById('transcript-bar').style.display = 'none';
+  const focus = matchScheme(text);
+  if (focus && !state.reviewId) {
+    addChatMessage('user', text);
+    state.focusScheme = focus;
+    state.skipped.clear();
+    return promptNextAgentQuestion();
+  }
+  const reply = text.trim().toLowerCase().replace(/[.!।]+$/, '');
+  if (!state.reviewId && ['show schemes','check eligibility','check schemes','what schemes can i get','which schemes can i get'].includes(reply.replace(/\?$/, ''))) {
+    return checkSchemes();
+  }
+  if (state.question && ['skip','not sure','i don’t know',"i don't know",'i dont know','idk','पता नहीं','తెలియదు'].includes(reply)) {
+    return skipQuestion();
+  }
+  setChatBusy(true);
   addChatMessage('user', text);
   showChatLoading();
-
   try {
-    const res = await window.api.sendMessage(state.caseId, text);
+    const res = await window.api.sendMessage(caseId, text, context);
+    if (caseId !== state.caseId) return;
     hideChatLoading();
-
-    const responseMsg = res.message;
-    const showResponse = responseMsg && responseMsg !== 'Message processed.';
-    if (showResponse) addChatMessage('agent', responseMsg);
-
-    // If confirmation required, show interactive confirmation card in chat
-    if (res.confirmation_required && res.changes && res.changes.length > 0) {
+    const previous = state.question;
+    endPrompt();
+    await refreshCaseState();
+    if ((!previous || res.confirmation_required || res.status === 'UNCHANGED') && res.message && res.message !== 'Message processed.') addChatMessage('agent', res.message);
+    if (res.confirmation_required && res.changes.length) {
       renderChatConfirmationCard(res.changes, res.confirmation_id, res.profile_version);
+    } else if (res.clarification_options?.length) {
+      const field = res.ambiguous_fields[0];
+      renderAgentQuestionCard({
+        field, question: fieldMeta(field)?.question || 'How much does your family earn in a year?',
+        hint: res.message + ' Tap one or type a different amount.',
+        quick_replies: res.clarification_options.map(text => ({text, label: text})),
+      });
+    } else if (previous && res.status !== 'UNCHANGED') {
+      renderAgentQuestionCard({...previous, hint: res.message || previous.hint});
     } else {
-      // If message was conversational or didn't propose changes, check for next question
       await promptNextAgentQuestion();
     }
-
-    // Refresh state in background
-    await refreshCaseState();
-
-    // Trigger TTS speech playback if available
-    if (showResponse) speakResponseText(responseMsg);
-
   } catch (err) {
+    if (caseId !== state.caseId) return;
     hideChatLoading();
-    addChatMessage('agent', `Could not process message: ${err.message}`);
-    showToast(`Error sending message: ${err.message}`, 'error');
+    document.getElementById('chat-text-input').value = text;
+    showToast(err.message, 'error');
+    if (err.status === 409) {
+      await refreshCaseState();
+      await promptNextAgentQuestion();
+    }
+  } finally {
+    setChatBusy(false);
   }
 }
 
+async function skipQuestion() {
+  if (!state.question || state.busy) return;
+  if (!state.reviewId) state.skipped.add(state.question.field);
+  endPrompt();
+  await promptNextAgentQuestion();
+}
+
 function clearChatMessages() {
-  const container = document.getElementById('chat-messages');
-  if (container) container.innerHTML = '';
+  state.skipped.clear();
+  state.selectedSchemeIds.clear();
+  document.getElementById('new-case-goal').value = '';
+  state.focusScheme = null;
+  state.reviewId = null;
+  state.question = null;
+  state.profile = null;
+  state.promptRequest++;
+  document.getElementById('chat-text-input').value = '';
+  document.getElementById('transcript-bar').style.display = 'none';
+  document.getElementById('chat-messages').replaceChildren();
 }
 
 function addChatMessage(sender, text) {
@@ -728,168 +822,165 @@ function hideChatLoading() {
   if (el) el.remove();
 }
 
+function changeRow(c, editable = false) {
+  const old = c.previous == null ? '' : `<span class="old-val">${escapeHtml(factValue(c.field,c.previous))} → </span>`;
+  return `<div class="change-diff-row">
+    <div><div class="field-name">${escapeHtml(fieldName(c.field))}</div>
+    ${old}<span class="new-val">${escapeHtml(factValue(c.field,c.proposed))}</span></div>
+    ${editable ? `<button class="btn btn-ghost btn-sm revise" data-key="${escapeHtml(c.field)}">${words().edit}</button>` : ''}
+  </div>`;
+}
+
 function renderChatConfirmationCard(changes, confirmationId, version) {
+  endPrompt();
+  state.reviewId = confirmationId;
   const caseId = state.caseId;
   const container = document.getElementById('chat-messages');
-  if (!container) return;
-
   const card = document.createElement('div');
   card.className = 'chat-inline-confirm-card';
-  
-  let changesHtml = changes.map(c => {
-    const fieldName = c.field || '';
-    const prevVal = c.previous !== undefined && c.previous !== null ? c.previous : (c.old_value !== undefined && c.old_value !== null ? c.old_value : 'UNKNOWN');
-    const newVal = c.proposed !== undefined && c.proposed !== null ? c.proposed : (c.new_value !== undefined && c.new_value !== null ? c.new_value : '');
-    return `
-      <div class="change-diff-row">
-        <strong class="field-name">${escapeHtml(fieldName)}:</strong>
-        <span class="old-val">${escapeHtml(String(prevVal))}</span>
-        <span class="arrow" aria-hidden="true">→</span>
-        <span class="new-val">${escapeHtml(String(newVal))}</span>
-      </div>
-    `;
-  }).join('');
-
   card.innerHTML = `
-    <div class="confirm-card-header">
-      <span class="badge badge-warning">Needs Your Confirmation</span>
-      <h4>Confirm Proposed Facts</h4>
+    <div class="agent-question-header"><h3>${words().check}</h3>
+      <button class="btn-question-listen">${words().listen}</button>
     </div>
-    <div class="confirm-card-body">
-      ${changesHtml}
-    </div>
+    <p class="answer-hint">${words().help}</p>
+    <div class="confirm-card-body">${changes.map(c => changeRow(c, true)).join('')}</div>
     <div class="confirm-card-actions">
-      <button class="btn btn-success btn-sm btn-chat-confirm">Confirm Facts</button>
-      <button class="btn btn-danger btn-sm btn-chat-reject">Reject</button>
-    </div>
-  `;
-
-  card.querySelector('.btn-chat-confirm').addEventListener('click', async () => {
+      <button class="btn btn-success btn-chat-confirm">${words().save}</button>
+      <button class="btn btn-secondary btn-chat-reject">${words().discard}</button>
+    </div>`;
+  card.querySelector('.btn-question-listen').onclick = () => speakResponseText(
+    changes.map(c => fieldName(c.field) + ', ' + factValue(c.field,c.proposed)).join('. ') + '. ' + words().check
+  );
+  card.querySelectorAll('.revise').forEach(btn => {
+    btn.onclick = () => {
+      const meta = fieldMeta(btn.dataset.key);
+      if (!meta) return;
+      const labels = meta.kind === 'boolean' ? ['Yes','No'] : Object.keys(meta.choices);
+      renderAgentQuestionCard({field: meta.name, question: meta.question,
+        quick_replies: labels.map(label => ({label, text: label}))});
+      document.getElementById('chat-text-input').focus();
+    };
+  });
+  async function review(decision) {
+    if (state.busy) return;
+    setChatBusy(true);
     try {
-      const res = await window.api.reviewProfile(caseId, 'confirm', confirmationId, version);
-      card.innerHTML = `<div class="badge badge-success">Profile details confirmed</div>`;
-
+      const res = await window.api.reviewProfile(caseId, decision, confirmationId, version, interviewContext());
+      if (caseId !== state.caseId) return;
+      state.reviewId = null;
+      document.getElementById('transcript-bar').style.display = 'none';
+      endPrompt();
       await refreshCaseState();
-      if (res.agent_message) addChatMessage('agent', res.agent_message);
-      if (res.agent_question) {
-        renderAgentQuestionCard(res.agent_question);
-        speakResponseText(res.agent_question.question);
-      } else if (res.agent_message) {
-        speakResponseText(res.agent_message);
+      if (decision === 'confirm') {
+        const summary = changes.map(c => fieldName(c.field) + ' · ' + factValue(c.field,c.proposed)).join('\n');
+        addChatMessage('agent', words().saved + '\n' + summary);
+        if (res.agent_message) addChatMessage('agent', res.agent_message);
+        if (res.agent_question?.has_question) return renderAgentQuestionCard(res.agent_question);
+      } else {
+        addChatMessage('agent', 'Discarded. Your saved details are unchanged.');
       }
+      await promptNextAgentQuestion();
     } catch (err) {
-      showToast(`Confirmation failed: ${err.message}`, "error");
+      showToast(err.message, 'error');
+      if (err.status === 409) {
+        await refreshCaseState();
+        await promptNextAgentQuestion();
+      }
+    } finally {
+      setChatBusy(false);
     }
-  });
-
-  card.querySelector('.btn-chat-reject').addEventListener('click', async () => {
-    try {
-      const res = await window.api.reviewProfile(caseId, 'reject', confirmationId, version);
-      card.innerHTML = `<div class="badge badge-danger">Proposed Facts Rejected</div>`;
-      showToast("Proposed facts rejected. Profile unchanged.", "info");
-
-      const rejectMsg = res.message || "Understood. The proposed facts were rejected and your confirmed profile was not changed. Please tell me your correct details whenever you are ready.";
-      addChatMessage('agent', rejectMsg);
-      speakResponseText(rejectMsg);
-
-      await refreshCaseState();
-    } catch (err) {
-      showToast(`Rejection failed: ${err.message}`, "error");
-    }
-  });
-
+  }
+  card.querySelector('.btn-chat-confirm').onclick = () => review('confirm');
+  card.querySelector('.btn-chat-reject').onclick = () => review('reject');
   container.appendChild(card);
-  container.scrollTop = container.scrollHeight;
+  scrollToPrompt(card);
 }
 
-/**
- * Proactively checks for missing profile information required by selected schemes or general eligibility,
- * and renders a conversational question card with 1-click quick-reply options.
- */
+function scrollToPrompt(card) {
+  const log = card.parentElement;
+  log.scrollTop += card.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
+}
+
 async function promptNextAgentQuestion() {
   if (!state.caseId) return;
+  if (state.focusScheme) sessionStorage.setItem('yojana_focus_' + state.caseId, state.focusScheme);
+  const request = ++state.promptRequest;
+  const pending = state.profile?.pending_confirmation;
+  if (pending) return renderChatConfirmationCard(pending.changes, pending.confirmation_id, state.profile.version);
+  state.reviewId = null;
   try {
-    const qData = await window.api.getNextAgentQuestion(state.caseId);
-    if (!qData || !qData.has_question) {
-      if (qData && qData.message) {
-        addChatMessage('agent', `${qData.message}`);
-      }
-      return;
+    const data = await window.api.getNextAgentQuestion(state.caseId, state.focusScheme, [...state.skipped]);
+    if (request !== state.promptRequest || state.reviewId) return;
+    if (data.has_question) return renderAgentQuestionCard(data);
+    endPrompt();
+    const next = document.createElement('div');
+    next.className = 'chat-next';
+    next.innerHTML = `<button class="btn btn-primary">${words().results}</button>`;
+    next.firstChild.onclick = checkSchemes;
+    if (state.skipped.size) {
+      const retry = document.createElement('button');
+      retry.className = 'btn btn-ghost';
+      retry.textContent = 'Answer skipped questions';
+      retry.onclick = () => { state.skipped.clear(); promptNextAgentQuestion(); };
+      next.appendChild(retry);
     }
-    renderAgentQuestionCard(qData);
+    document.getElementById('chat-messages').appendChild(next);
+    scrollToPrompt(next);
   } catch (err) {
-    console.debug("Note: Could not fetch next agent question:", err);
+    showToast('Could not load the question. Reopen chat to try again.', 'warning');
   }
 }
 
-function renderAgentQuestionCard(qData) {
-  const container = document.getElementById('chat-messages');
-  if (!container) return;
-
+function renderAgentQuestionCard(data) {
+  endPrompt();
+  state.question = data;
+  const meta = fieldMeta(data.field);
+  const question = state.language === 'en' ? data.question : meta?.translations?.[state.language] || data.question;
   const card = document.createElement('div');
   card.className = 'agent-question-card';
-
-  const contextBadge = qData.scheme_context 
-    ? `<span class="agent-question-context">${escapeHtml(qData.scheme_context)}</span>`
-    : '';
-
-  let repliesHtml = '';
-  if (qData.quick_replies && qData.quick_replies.length > 0) {
-    repliesHtml = `
-      <div class="agent-quick-replies">
-        ${qData.quick_replies.map(r => `
-          <button class="btn-quick-reply" data-reply-text="${escapeHtml(r.text)}">
-            ${escapeHtml(r.label)}
-          </button>
-        `).join('')}
-      </div>
-    `;
-  }
-
+  const context = state.focusScheme ? allSchemesCatalog.find(s => s.scheme_id === state.focusScheme)?.title_en :
+    data.scheme_context?.startsWith('Prerequisite') ? data.scheme_context : '';
   card.innerHTML = `
     <div class="agent-question-header">
-      <div class="question-context">
-        ${contextBadge}
-      </div>
-      <button class="btn-question-listen" title="Listen to question">
-        Listen
-      </button>
+      <span class="agent-question-context">${escapeHtml(context || 'Saathi')}</span>
+      <button class="btn-question-listen">${words().listen}</button>
     </div>
-    <div class="agent-question-text">${escapeHtml(qData.question)}</div>
-    ${repliesHtml}
-  `;
-
-  // Attach listen button handler
-  const listenBtn = card.querySelector('.btn-question-listen');
-  if (listenBtn) {
-    listenBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      speakResponseText(qData.question);
-    });
+    <div class="agent-question-text">${escapeHtml(question)}</div>
+    ${data.hint ? `<p class="answer-hint">${escapeHtml(data.hint)}</p>` : ''}
+    <div class="agent-quick-replies"></div>
+    <button class="btn btn-ghost btn-sm skip-question">${words().skip}</button>`;
+  card.querySelector('.btn-question-listen').onclick = () => speakResponseText(question);
+  card.querySelector('.skip-question').onclick = skipQuestion;
+  for (const reply of data.quick_replies || []) {
+    const btn = document.createElement('button');
+    btn.className = 'btn-quick-reply';
+    btn.textContent = reply.label === 'Yes' ? words().yes : reply.label === 'No' ? words().no : reply.label;
+    btn.onclick = () => sendUserMessage(reply.text);
+    card.querySelector('.agent-quick-replies').appendChild(btn);
   }
+  document.getElementById('chat-messages').appendChild(card);
+  scrollToPrompt(card);
+}
 
-  // Attach 1-click quick response handlers
-  card.querySelectorAll('.btn-quick-reply').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const text = btn.getAttribute('data-reply-text');
-      // Visual feedback: disable options
-      card.querySelectorAll('.btn-quick-reply').forEach(b => {
-        b.disabled = true;
-        b.style.opacity = '0.5';
-      });
-      btn.style.opacity = '1';
-      btn.style.borderColor = '#10b981';
-
-      // Send the user response through the agent workflow
-      await sendUserMessage(text);
-    });
-  });
-
-  container.appendChild(card);
-  container.scrollTop = container.scrollHeight;
-
-  // Speak the question aloud for accessibility
-  speakResponseText(qData.question);
+async function checkSchemes() {
+  if (!state.caseId) return openModal('modal-new-case');
+  if (state.profile?.pending_confirmation) {
+    switchView('chat');
+    showToast(words().check, 'info');
+    return;
+  }
+  const caseId = state.caseId;
+  setChatBusy(true);
+  try {
+    await window.api.evaluateSchemes(caseId);
+    if (caseId !== state.caseId) return;
+    await refreshCaseState();
+    switchView('schemes');
+  } catch (err) {
+    showToast(err.message, 'warning');
+  } finally {
+    setChatBusy(false);
+  }
 }
 
 // =========================================================================
@@ -923,9 +1014,9 @@ function bindVoiceControls() {
   if (sendTranscriptBtn && transcriptInput) {
     sendTranscriptBtn.addEventListener('click', async () => {
       const text = transcriptInput.value.trim();
-      if (!text) return;
+      if (!text || state.busy || state.isRecording) return;
       transcriptBar.style.display = 'none';
-      await sendUserMessage(text);
+      await sendUserMessage(text, state.transcriptContext);
     });
   }
 
@@ -953,19 +1044,26 @@ function bindVoiceControls() {
 
 async function startVoiceRecording() {
   try {
+    const recordingCase = state.caseId;
+    const context = answerContext();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     state.audioChunks = [];
-    state.audioRecorder = new MediaRecorder(stream);
+    try {
+      state.audioRecorder = new MediaRecorder(stream);
+    } catch (error) {
+      stream.getTracks().forEach(track => track.stop());
+      throw error;
+    }
 
     state.audioRecorder.ondataavailable = (event) => {
       if (event.data.size > 0) state.audioChunks.push(event.data);
     };
 
     state.audioRecorder.onstop = async () => {
-      const audioBlob = new Blob(state.audioChunks, { type: 'audio/webm' });
+      const audioBlob = new Blob(state.audioChunks, { type: state.audioRecorder.mimeType || 'audio/webm' });
       state.currentAudioBlob = audioBlob;
       stream.getTracks().forEach(t => t.stop());
-      await processVoiceUpload(audioBlob);
+      if (recordingCase === state.caseId) await processVoiceUpload(audioBlob, context);
     };
 
     state.audioRecorder.start(250);
@@ -1018,27 +1116,39 @@ function stopVoiceRecording() {
   }
 }
 
-async function processVoiceUpload(audioBlob) {
+async function processVoiceUpload(audioBlob, context) {
+  const caseId = state.caseId;
+  state.transcriptContext = context;
+  setChatBusy(true);
   try {
     showChatLoading();
-    const res = await window.api.uploadVoice(state.caseId, audioBlob, state.language);
+    const res = await window.api.uploadVoice(caseId, audioBlob, state.language, null, context);
+    if (caseId !== state.caseId) return;
     hideChatLoading();
 
     // Show transcript preview bar so user can review or edit
     const transcriptBar = document.getElementById('transcript-bar');
     const transcriptInput = document.getElementById('transcript-edit-input');
     if (transcriptBar && transcriptInput) {
-      transcriptBar.style.display = 'flex';
+      transcriptBar.style.display = res.transcript ? 'flex' : 'none';
       transcriptInput.value = res.transcript || '';
     }
 
+    if (!res.transcript) {
+      showToast(res.response_text, 'warning');
+      updateVoiceStateLabel('Try again or type your answer');
+      return;
+    }
+    endPrompt();
     addChatMessage('user', `Voice: "${res.transcript}"`);
 
     const agentReply = res.response_text || (res.voice_response ? res.voice_response.speakable_text : (res.message || "Voice turn processed."));
     addChatMessage('agent', agentReply);
+    await refreshCaseState();
 
     // If confirmation required, show interactive confirmation card in chat
     if (res.confirmation_required && res.changes && res.changes.length > 0) {
+      state.transcriptContext = {...context, review_id: res.confirmation_id};
       renderChatConfirmationCard(res.changes, res.confirmation_id, res.profile_version);
     } else {
       // If voice message was conversational or didn't propose changes, check for next question
@@ -1046,8 +1156,6 @@ async function processVoiceUpload(audioBlob) {
     }
 
     updateVoiceStateLabel('Record a voice message');
-    await refreshCaseState();
-
     // Browser SpeechSynthesis playback
     speakResponseText(agentReply);
 
@@ -1055,7 +1163,9 @@ async function processVoiceUpload(audioBlob) {
     hideChatLoading();
     updateVoiceStateLabel('Record a voice message');
     showToast(`Voice transcription failed: ${err.message}. You can continue by typing.`, "warning");
-    addChatMessage('agent', "Voice transcription encountered an issue. You can continue typing seamlessly.");
+    addChatMessage('agent', "I couldn’t hear that. Try typing or tap a choice.");
+  } finally {
+    setChatBusy(false);
   }
 }
 
@@ -1149,13 +1259,13 @@ function bindProfileActions() {
     nlForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const text = nlInput.value.trim();
-      if (!text) return;
+      if (!text || state.busy || state.isRecording) return;
       if (!state.caseId) {
         showToast("Please create or open a case first.", "warning");
         return;
       }
       nlInput.value = '';
-      await sendUserMessage(text);
+      await sendUserMessage(text, {review_id: state.profile?.pending_confirmation?.confirmation_id});
       switchView('chat');
     });
   }
@@ -1171,17 +1281,13 @@ function bindProfileActions() {
       const field = fieldSelect.value;
       let rawVal = valInput.value.trim();
 
-      // Convert boolean/number types if appropriate
-      let parsedVal = rawVal;
-      if (rawVal.toLowerCase() === 'true') parsedVal = true;
-      else if (rawVal.toLowerCase() === 'false') parsedVal = false;
-      else if (!isNaN(Number(rawVal)) && rawVal !== '') parsedVal = Number(rawVal);
-
+      if (!rawVal) return showToast('Enter an answer first.', 'warning');
       try {
-        await window.api.editProfile(state.caseId, field, parsedVal, autoConfirmCheck.checked);
+        const res = await window.api.editProfile(state.caseId, field, rawVal, autoConfirmCheck.checked);
         closeModal('modal-manual-edit-profile');
-        showToast(`Profile field '${field}' updated successfully`, 'success');
+        showToast(res.confirmation_required ? 'Check your answer before saving.' : res.message || words().saved, 'success');
         await refreshCaseState();
+        if (res.confirmation_required) switchView('chat');
       } catch (err) {
         showToast(`Manual edit failed: ${err.message}`, 'error');
       }
@@ -1208,10 +1314,10 @@ function renderProfileView() {
     if (confirmedCountBadge) confirmedCountBadge.textContent = `${confirmedKeys.length} Confirmed`;
     tbody.innerHTML = confirmedKeys.map(key => {
       const val = confirmed[key];
-      const displayVal = typeof val === 'boolean' ? (val ? 'Yes' : 'No') : String(val);
+      const displayVal = factValue(key, val);
       return `
         <tr>
-          <td><strong>${escapeHtml(key)}</strong></td>
+          <td><strong>${escapeHtml(fieldName(key))}</strong></td>
           <td><span class="fact-value">${escapeHtml(displayVal)}</span></td>
           <td><span class="badge badge-success">CONFIRMED</span></td>
           <td>
@@ -1234,24 +1340,12 @@ function renderProfileView() {
 
   // 2. Unknown Parameters Chips (Mandatory: NEVER represent unknown as 0, false, empty, or "no")
   if (unknownChips) {
-    const allKnownFields = [
-      "age", "gender", "state", "annual_income", "caste_category",
-      "farmer_status", "land_holding_acres", "is_landowner", "land_record_status",
-      "disability_status", "disability_percentage", "aadhaar_linked",
-      "bank_account_linked", "npci_mapping_status", "occupation",
-      "marital_status", "ration_card_type", "has_pukka_house",
-      "pregnancy_status", "enrolled_student", "educational_level"
-    ];
-
-    const unknownList = allKnownFields.filter(f => !confirmedKeys.includes(f));
-    if (unknownCountBadge) unknownCountBadge.textContent = `${unknownList.length} Unknown`;
-
-    unknownChips.innerHTML = unknownList.map(f => `
-      <div class="unknown-chip" role="button" tabindex="0" title="Click to provide value">
-        <span class="chip-name">${escapeHtml(f)}:</span>
-        <span class="chip-val">UNKNOWN (Not Provided)</span>
-      </div>
-    `).join('');
+    const unknownList = (state.caseData?.missing_information || []).filter(f => fieldMeta(f) && !confirmedKeys.includes(f));
+    if (unknownCountBadge) unknownCountBadge.textContent = unknownList.length + ' missing';
+    unknownChips.innerHTML = unknownList.map(f =>
+      '<button class="unknown-chip" type="button">+ ' + escapeHtml(fieldName(f)) + '</button>'
+    ).join('');
+    if (!unknownList.length) unknownChips.textContent = 'Open a scheme to check which details it needs.';
 
     unknownChips.querySelectorAll('.unknown-chip').forEach((chip, i) => {
       chip.addEventListener('click', () => openManualEditModalWithField(unknownList[i], ''));
@@ -1269,16 +1363,7 @@ function updatePendingConfirmationBanner() {
   const pending = state.profile ? state.profile.pending_confirmation : null;
   if (pending && pending.changes && pending.changes.length > 0) {
     banner.style.display = 'block';
-    list.innerHTML = pending.changes.map(c => `
-      <div class="pending-change-item">
-        <div class="change-field">${escapeHtml(c.field)}</div>
-        <div class="change-diff">
-          <span class="old-diff">${escapeHtml(String(c.previous ?? 'UNKNOWN'))}</span>
-          <span class="arrow-diff" aria-hidden="true">→</span>
-          <span class="new-diff">${escapeHtml(String(c.proposed ?? 'UNKNOWN'))}</span>
-        </div>
-      </div>
-    `).join('');
+    list.innerHTML = pending.changes.map(c => changeRow(c)).join('');
   } else {
     banner.style.display = 'none';
   }
@@ -1287,12 +1372,16 @@ function updatePendingConfirmationBanner() {
 let cachedProfileFields = [];
 
 async function openManualEditModal() {
+  if (state.profile?.pending_confirmation) return switchView('chat');
+  document.getElementById('edit-auto-confirm').checked = false;
   await populateFieldsSelect();
   updateManualEditInputForCurrentField();
   openModal('modal-manual-edit-profile');
 }
 
 async function openManualEditModalWithField(field, value) {
+  if (state.profile?.pending_confirmation) return switchView('chat');
+  document.getElementById('edit-auto-confirm').checked = false;
   await populateFieldsSelect();
   const select = document.getElementById('edit-field-select');
   if (select) select.value = field;
@@ -1311,7 +1400,7 @@ function updateManualEditInputForCurrentField(presetValue = null) {
 
   if (questionEl) {
     if (meta && meta.question) {
-      questionEl.textContent = `Question: "${meta.question}"`;
+      questionEl.textContent = meta.question;
       questionEl.style.display = 'block';
     } else {
       questionEl.style.display = 'none';
@@ -1322,21 +1411,33 @@ function updateManualEditInputForCurrentField(presetValue = null) {
   const isBool = meta && meta.kind === 'boolean';
   let currentVal = presetValue;
   if (currentVal === null) {
-    const existingInput = document.getElementById('edit-field-val');
-    currentVal = existingInput ? existingInput.value : '';
+    currentVal = state.profile?.confirmed_profile?.[currentFieldName] ?? '';
   }
 
-  if (isBool) {
+  if (meta && Object.keys(meta.choices || {}).length && currentFieldName !== 'occupation') {
+    const options = Object.entries(meta.choices).map(([label, key]) => {
+      const opt = new Option(label, key);
+      opt.selected = key === currentVal;
+      return opt;
+    });
+    const input = document.createElement('select');
+    input.id = 'edit-field-val';
+    input.className = 'form-select';
+    input.append(new Option('Choose an answer', ''), ...options);
+    input.value = currentVal || '';
+    container.replaceChildren(input);
+  } else if (isBool) {
     const isTrue = currentVal === true || String(currentVal).toLowerCase() === 'true' || currentVal === 'Yes';
     container.innerHTML = `
       <select id="edit-field-val" class="form-select">
+        <option value="" disabled ${currentVal === '' ? 'selected' : ''}>Choose an answer</option>
         <option value="true" ${isTrue ? 'selected' : ''}>Yes</option>
-        <option value="false" ${!isTrue ? 'selected' : ''}>No</option>
+        <option value="false" ${!isTrue && currentVal !== '' ? 'selected' : ''}>No</option>
       </select>
     `;
   } else {
     container.innerHTML = `
-      <input type="text" id="edit-field-val" class="form-input" placeholder="Enter value" value="${escapeHtml(String(currentVal || ''))}">
+      <input type="text" id="edit-field-val" class="form-input" placeholder="Enter value" value="${escapeHtml(String(currentVal ?? ''))}">
     `;
   }
 }
@@ -1366,10 +1467,20 @@ async function populateFieldsSelect() {
 // =========================================================================
 let allSchemesCatalog = [];
 
+function matchScheme(text) {
+  if (!text) return null;
+  const name = text.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const keys = allSchemesCatalog.map(s => ({
+    id: s.scheme_id, key: s.scheme_id.replace(/^ts_/, '').replace(/_001$/, '').replaceAll('_','')
+  })).sort((a, b) => b.key.length - a.key.length);
+  return keys.find(s => name.includes(s.key))?.id || null;
+}
+
 async function loadSchemesCatalog() {
   try {
     const res = await window.api.getSchemesCatalog();
     allSchemesCatalog = res.schemes || [];
+    if (state.activeView === 'schemes') renderSchemesView();
   } catch (err) {
     console.warn("Schemes catalog load error:", err);
   }
@@ -1389,7 +1500,7 @@ function bindSchemeActions() {
         btnEval.textContent = "Evaluating...";
         const res = await window.api.evaluateSchemes(state.caseId);
         state.evaluations = res.schemes || [];
-        showToast(`Evaluated ${res.total_evaluated} schemes deterministically`, 'success');
+        showToast(`Checked ${res.total_evaluated} schemes`, 'success');
         await refreshCaseState();
         renderSchemesView();
       } catch (err) {
@@ -1475,8 +1586,10 @@ function renderSchemesView() {
     else if (outcome === 'NOT_ELIGIBLE') outcomeBadgeClass = 'badge-danger';
     else if (outcome === 'INCOMPLETE / UNKNOWN') outcomeBadgeClass = 'badge-info';
 
-    const missing = (item.missing_information || []).map(m => `<span class="missing-tag">${escapeHtml(m)}</span>`).join('');
-    const summaryReason = item.summary_reason || (catItem.benefit_summary || '');
+    const missing = (item.missing_information || []).map(m => `<span class="missing-tag">${escapeHtml(fieldName(m))}</span>`).join('');
+    const summaryReason = catItem.benefit_summary || catItem.target_beneficiary || '';
+    const needsOffice = item.outcome === "INCOMPLETE / UNKNOWN" && !missing;
+    const failed = (item.failed_conditions || []).map(c => fieldName(c.field)).join(', ');
 
     return `
       <div class="scheme-card ${isSelected ? 'selected' : ''}" data-scheme-id="${escapeHtml(schemeId)}">
@@ -1495,6 +1608,9 @@ function renderSchemesView() {
             <span class="meta-dep">${escapeHtml(catItem.department || 'Government Welfare')}</span>
           </div>
           <p class="scheme-desc">${escapeHtml(summaryReason)}</p>
+          ${needsOffice ? '<p>An office needs to verify the remaining rules.</p>' : ''}
+          ${failed ? '<p>These details do not meet the scheme rules</p><strong>' + escapeHtml(failed) + '</strong>' : ''}
+          ${!needsOffice && !isSelectable && !existingApp && outcome !== 'NOT_ELIGIBLE' ? '<button class="btn btn-secondary btn-sm scheme-questions">Answer questions</button>' : ''}
           ${missing ? `<div class="missing-info-row"><strong>Missing details</strong> ${missing}</div>` : ''}
         </div>
         <div class="scheme-card-footer">
@@ -1508,6 +1624,19 @@ function renderSchemesView() {
       </div>
     `;
   }).join('');
+
+  container.querySelectorAll('.scheme-questions').forEach(btn => {
+    btn.onclick = () => {
+      const sid = btn.closest('.scheme-card').dataset.schemeId;
+      if (!state.caseId) {
+        document.getElementById('new-case-goal').value = sid.replace(/_001$/, '').replaceAll('_',' ');
+        return openModal('modal-new-case');
+      }
+      state.focusScheme = sid;
+      state.skipped.clear();
+      switchView('chat');
+    };
+  });
 
   // Bind checkbox and card interactions
   container.querySelectorAll('.scheme-select-cb').forEach(cb => {
@@ -1606,7 +1735,7 @@ function renderApplicationsView() {
           </div>
           <div class="stat-box">
             <span class="stat-lbl">Readiness State</span>
-            <span class="stat-val">${escapeHtml(activeApp.readiness_status || 'NOT_READY')}</span>
+            <span class="stat-val">${escapeHtml(displayStatus(activeApp.readiness_status || 'NOT_READY'))}</span>
           </div>
           <div class="stat-box">
             <span class="stat-lbl">Documents Uploaded</span>

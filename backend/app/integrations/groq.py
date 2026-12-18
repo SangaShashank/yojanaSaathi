@@ -87,7 +87,7 @@ class GroqWhisperProvider(SpeechToTextProvider):
                 )
             try:
                 import groq
-                self._client = groq.Groq(api_key=self.api_key)
+                self._client = groq.Groq(api_key=self.api_key, timeout=20, max_retries=1)
             except Exception as e:
                 raise SpeechToTextUnavailableError(f"Failed to initialize Groq client: {e}")
         return self._client
@@ -157,8 +157,8 @@ class GroqWhisperProvider(SpeechToTextProvider):
         except SpeechToTextUnavailableError:
             raise
         except Exception as e:
-            logger.error(f"Groq Whisper transcription failed: {e}", exc_info=True)
-            raise SpeechToTextError(f"STT transcription failed: {e}")
+            logger.warning("Voice transcription failed (%s)", type(e).__name__)
+            raise SpeechToTextError("Voice transcription failed.") from e
 
 
 class MockSpeechToTextProvider(SpeechToTextProvider):

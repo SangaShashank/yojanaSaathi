@@ -1,3 +1,30 @@
+# Try Yojana Saathi locally
+
+From the project root, use Python 3.11 with the dependencies in `backend/requirements.txt`.
+
+```powershell
+python -m backend.preview
+```
+
+Open [the local preview](http://127.0.0.1:8010). The preview runs on loopback using a fresh temporary SQLite file and a separate upload folder. It does not connect to PostgreSQL. Use sample details. Every run starts empty, and normal shutdown removes temporary files. Press Ctrl+C to stop. The regular FastAPI entry point still uses your existing database configuration.
+
+Start a case, optionally naming a scheme. Try “I am forty two, a farmer from Telangana and earn ₹15,000 a month”. Check the proposed yearly total of ₹1,80,000. Use **Change** to revise one answer or **Discard** to leave the saved profile alone. Choose **Check schemes** anytime. **Answer questions** opens just that scheme’s questions. Skipping leaves a detail unknown. Skips last for the current page session.
+
+The browser sends the displayed field with each reply. Written and spoken replies use the same local conversions. Dates with the year last are read day first. A bare quantity in an acreage question means acres. A bare amount in a yearly income question means rupees per year. A small amount without units prompts clarification. Review the displayed conversions before saving. Saved cases contain normalized profile details and proposal records. The chat log is not a permanent transcript.
+
+If configured, Groq transcribes recorded audio. Unrecognized text may go to the configured Gemini model with the current question. By default a Gemma model can fall back to `gemini-3.5-flash-lite` on the same provider. Set `GEMINI_FALLBACK_MODEL=` to disable the second model. Provider calls may use quota. For local-only use, leave both provider keys unset. Scheme checks use the repository catalog, which may require official verification.
+
+Run the isolated application suite and the frontend tests without PostgreSQL or external API calls.
+
+```powershell
+python -m backend.preview --test
+node --test backend/tests/browser_priority.test.cjs
+```
+
+The isolated run excludes the PostgreSQL integration file and skips the live voice provider test.
+
+---
+
 # Yojana Saathi - Deterministic Eligibility Core (Phase 1)
 
 This module implements **Phase 1: Deterministic Core** of **Yojana Saathi**. It is a standalone, deterministic Python rules engine that evaluates citizen profiles against versioned government scheme definitions from `schemes_dataset_v2.json`.

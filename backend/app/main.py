@@ -25,7 +25,9 @@ from backend.app.agent.controller import AgentController
 from backend.app.agent.dispatcher import ActionDispatcher
 from backend.app.agent.state import AgentState
 from backend.app.agent.provider import DeterministicActionProvider
-from backend.app.agent.policies import STANDARD_QUESTIONS
+from backend.app.profile.intake import STANDARD_QUESTIONS, field_label, prepare_questions, question_payload
+from backend.app.profile.normalizer import CHOICES, BOOLEAN_FIELDS
+from backend.app.services.voice_service import LOCALIZED_QUESTIONS
 from backend.app.db.repositories.application_repository import ApplicationRepository
 from backend.app.db.repositories.case_repository import CaseRepository
 from backend.app.db.repositories.evaluation_repository import SchemeEvaluationRepository
@@ -53,7 +55,6 @@ from backend.app.schemas.multi_scheme import (
     UpdateApplicationStatusRequest,
 )
 from backend.app.services.multi_scheme_coordinator import MultiSchemeCoordinator
-from backend.app.services.eligibility_engine import missing_condition_field
 from backend.app.services.scheme_loader import load_all_schemes
 from backend.app.schemas.handoff import HandoffPackageResponse, PreSubmissionVerification
 from backend.app.services.handoff_service import HandoffService, PreSubmissionBlockedError
@@ -77,13 +78,13 @@ async def lifespan(app: FastAPI):
     # Startup: verify database connection
     db_ok = check_db_connection()
     if db_ok:
-        logger.info("Connected to PostgreSQL database successfully.")
+        logger.info("Connected to the case store.")
     else:
         logger.warning("Database connection failed during startup.")
     yield
     # Shutdown: clean up connection pool
     engine.dispose()
-    logger.info("PostgreSQL engine connection pool disposed.")
+    logger.info("Case store connections closed.")
 
 
 app = FastAPI(
@@ -123,6 +124,8 @@ def web_ui_endpoint():
         raise HTTPException(status_code=500, detail="Web UI template missing.")
     with open(template_path, "r", encoding="utf-8") as f:
         html_content = f.read()
+    if engine.name == "sqlite":
+        html_content = html_content.replace("<body>", '<body><div class="preview-note">Temporary preview · Use sample details. Cases expire when the server stops.</div>')
     return HTMLResponse(content=html_content)
 
 
@@ -179,7 +182,9 @@ class CaseSessionRequest(BaseModel):
 
 
 class UserMessageRequest(BaseModel):
-    message: str
+    message: str = Field(min_length=1, max_length=1800)
+    answer_field: Optional[str] = None
+    review_id: Optional[str] = None
 
 
 class MessageResponse(BaseModel):
@@ -191,6 +196,7 @@ class MessageResponse(BaseModel):
     profile_version: int = 0
     changes: List[Dict[str, Any]] = Field(default_factory=list)
     ambiguous_fields: List[str] = Field(default_factory=list)
+    clarification_options: List[str] = Field(default_factory=list)
     stage: str
 
 
@@ -205,6 +211,8 @@ class ProfileResponse(BaseModel):
 class ConfirmProfileRequest(BaseModel):
     confirmation_id: str
     expected_version: int = Field(ge=0)
+    scheme_id: Optional[str] = None
+    skipped: List[str] = Field(default_factory=list)
 
 
 # =========================================================================
@@ -286,6 +294,7 @@ def get_case_endpoint(
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found.")
 
     case_db = CaseRepository.get_case(db, case_id)
+    prepare_questions(state)
     return CaseResponse(
         access_role=role,
         case_id=state.case_id,
@@ -316,7 +325,16 @@ def process_message_endpoint(
     if not state:
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found.")
 
-    coord_result = profile_coordinator.process_user_message(state, payload.message, allow_inline_decisions=False)
+    answer_field = payload.answer_field
+    if not answer_field and not state.pending_confirmation and state.stage != "WAITING_FOR_USER_INPUT":
+        answer_field = question_payload(state).get("field")
+    try:
+        coord_result = profile_coordinator.process_user_message(
+            state, payload.message, allow_inline_decisions=False,
+            answer_field=answer_field, review_id=payload.review_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     stage_profile_proposal(db, state)
     version = profile_version(db, case_id)
@@ -331,155 +349,21 @@ def process_message_endpoint(
         profile_version=version,
         changes=coord_result.get("changes", []),
         ambiguous_fields=coord_result.get("ambiguous_fields", []),
+        clarification_options=coord_result.get("clarification_options", []),
         stage=state.stage,
     )
 
 
-QUICK_REPLIES_MAP = {
-    "guardian_relationship": [
-        {"label": "Parent", "text": "I am the parent of the girl"},
-        {"label": "Legal guardian", "text": "I am the legal guardian of the girl"},
-        {"label": "Neither", "text": "I am neither the parent nor the legal guardian of the girl"},
-    ],
-    "twins_or_triplets_in_second_birth": [
-        {"label": "Yes", "text": "Twins or triplets were born in the second birth"},
-        {"label": "No", "text": "No twins or triplets were born in the second birth"},
-    ],
-    "land_ownership": [
-        {"label": "Yes, I own land", "text": "Yes, I own cultivable agricultural land"},
-        {"label": "No, tenant / landless", "text": "No, I am a tenant farmer or landless"},
-    ],
-    "cultivates_land": [
-        {"label": "Yes, I cultivate", "text": "Yes, I actively cultivate the land myself"},
-        {"label": "No, I don't cultivate", "text": "No, I do not cultivate"},
-    ],
-    "residence_type": [
-        {"label": "Rural village", "text": "I reside in a rural area"},
-        {"label": "Urban city", "text": "I reside in an urban area"},
-    ],
-    "is_bpl": [
-        {"label": "Yes, BPL card holder", "text": "Yes, my family has a BPL ration card"},
-        {"label": "No BPL card", "text": "No, we do not have a BPL card"},
-    ],
-    "category": [
-        {"label": "General", "text": "My category is General"},
-        {"label": "OBC / BC", "text": "My category is OBC"},
-        {"label": "SC", "text": "My category is SC"},
-        {"label": "ST", "text": "My category is ST"},
-    ],
-    "gender": [
-        {"label": "Male", "text": "I am male"},
-        {"label": "Female", "text": "I am female"},
-    ],
-    "farmer_id_status": [
-        {"label": "Yes, registered Farmer ID", "text": "Yes, I have an active registered Farmer ID"},
-        {"label": "No Farmer ID", "text": "No, I do not have a Farmer ID"},
-    ],
-    "co_borrower_legal_heir": [
-        {"label": "Yes, co-borrower available", "text": "Yes, I have a co-borrower or legal heir"},
-        {"label": "No co-borrower", "text": "No, I do not have a co-borrower"},
-    ],
-    "marriage_status": [
-        {"label": "Married", "text": "I am married"},
-        {"label": "Single / Unmarried", "text": "I am single"},
-        {"label": "Widowed", "text": "I am a widow"},
-    ],
-}
-
-
 @case_router.get("/agent/next-question", tags=["Cases"])
-def get_next_agent_question_endpoint(case_id: str, db: Session = Depends(get_db)):
-    """
-    Computes the next high-value question the agent needs to ask the user,
-    prioritizing missing fields for selected schemes and active candidate programs.
-    Returns the natural-language question and 1-click quick response options.
-    """
+def get_next_agent_question_endpoint(
+    case_id: str, db: Session = Depends(get_db), scheme_id: Optional[str] = None, skip: str = "",
+):
     state = load_case(db, case_id)
     if not state:
-        raise HTTPException(status_code=404, detail=f"Case {case_id} not found.")
-
-    return _question_payload(state)
-
-
-def _question_payload(
-    state: AgentState, *, field: Optional[str] = None, question: Optional[str] = None,
-) -> Dict[str, Any]:
-    state.recompute_missing_information()
-
-    from backend.app.agent.policies import score_missing_field
-    all_catalog = {s.scheme_id: s for s in load_all_schemes()}
-    profile_obj = CitizenProfile.model_validate(state.profile)
-
-    # 1. Determine active target schemes: selected schemes first, then candidate schemes, then all
-    target_schemes = []
-    if state.selected_schemes:
-        target_schemes = [all_catalog[sid] for sid in state.selected_schemes if sid in all_catalog]
-    elif state.candidate_schemes:
-        target_schemes = [all_catalog[sid] for sid in state.candidate_schemes if sid in all_catalog]
-
-    # Find missing fields specifically needed by these active target schemes
-    scheme_specific_missing = set()
-    scheme_field_map = {}
-    for scheme in target_schemes:
-        for cond in scheme.eligibility.conditions:
-            missing_field = missing_condition_field(cond, profile_obj)
-            if missing_field:
-                scheme_specific_missing.add(missing_field)
-                titles = scheme_field_map.setdefault(missing_field, [])
-                if scheme.title_en not in titles:
-                    titles.append(scheme.title_en)
-
-    # If active schemes have missing fields, prioritize them!
-    if scheme_specific_missing:
-        candidate_fields = list(scheme_specific_missing)
-    else:
-        # Otherwise fall back to overall missing information
-        candidate_fields = list(state.missing_information)
-
-    if not candidate_fields and field is None:
-        return {
-            "has_question": False,
-            "message": "All required profile facts are confirmed! Your profile is ready for scheme evaluation.",
-            "field": None,
-            "question": None,
-            "quick_replies": [],
-        }
-
-    # Sort candidates by policy priority score
-    scored = sorted(candidate_fields, key=lambda f: score_missing_field(f, state), reverse=True)
-    target_field = field or scored[0]
-
-    question = question or STANDARD_QUESTIONS.get(target_field, f"Could you please share your {target_field.replace('_', ' ')}?")
-    quick_replies = QUICK_REPLIES_MAP.get(target_field, [])
-
-    # Pre-selection vs Post-selection scheme context badge
-    if state.selected_schemes:
-        selected_titles = [all_catalog[sid].title_en for sid in state.selected_schemes if sid in all_catalog]
-        needed_selected = [s for s in scheme_field_map.get(target_field, []) if s in selected_titles]
-        if not needed_selected:
-            # Check conditions of selected schemes directly
-            for sid in state.selected_schemes:
-                if sid in all_catalog:
-                    sch = all_catalog[sid]
-                    for cond in sch.eligibility.conditions:
-                        if cond.field == target_field and sch.title_en not in needed_selected:
-                            needed_selected.append(sch.title_en)
-        if needed_selected:
-            scheme_context = f"Prerequisite for {', '.join(needed_selected[:2])}"
-        else:
-            scheme_context = "Information needed to check supported schemes"
-    else:
-        scheme_context = "Information needed to check supported schemes"
-
-    return {
-        "has_question": True,
-        "field": target_field,
-        "question": question,
-        "scheme_context": scheme_context,
-        "quick_replies": quick_replies,
-        "remaining_gaps_count": len(candidate_fields),
-    }
-
+        raise HTTPException(status_code=404, detail="Case not found.")
+    if scheme_id and scheme_id not in {s.scheme_id for s in load_all_schemes()}:
+        raise HTTPException(status_code=404, detail="Scheme not found.")
+    return question_payload(state, scheme_id, skip.split(","))
 
 
 # =========================================================================
@@ -512,7 +396,9 @@ PROFILE_REVIEW_ACTIONS = {
 }
 
 
-def _confirm_profile_and_advance(db: Session, state: AgentState, version: int) -> Dict[str, Any]:
+def _confirm_profile_and_advance(
+    db: Session, state: AgentState, version: int, scheme_id=None, skipped=(),
+) -> Dict[str, Any]:
     profile, invalidated = confirm_and_persist_profile(db, state, version, commit=False)
     db.flush()
     agent_state = state.model_copy(deep=True)
@@ -521,16 +407,17 @@ def _confirm_profile_and_advance(db: Session, state: AgentState, version: int) -
     agent_action = None
     try:
         with db.begin_nested():
+            prepare_questions(agent_state, scheme_id, skipped)
+            # A reviewed human answer starts a new bounded step, even on a long case.
+            agent_state.max_iterations = max(agent_state.max_iterations, agent_state.iteration + 1)
             controller = AgentController(provider=agent_controller.provider, dispatcher=ActionDispatcher(db))
             activity, result = controller.step(agent_state, allowed_actions=PROFILE_REVIEW_ACTIONS)
             if activity.selected_action == ActionType.ASK_QUESTION.value:
-                next_question = _question_payload(
-                    agent_state, field=activity.selected_field, question=result.get("question"),
-                )
+                next_question = question_payload(agent_state, scheme_id, skipped, activity.selected_field)
             elif activity.selected_action in {
                 ActionType.RUN_ELIGIBILITY.value, ActionType.EVALUATE_SCHEMES.value, ActionType.REEVALUATE_SCHEMES.value,
             }:
-                agent_message = "Eligibility results are ready in Scheme Discovery."
+                agent_message = "Your scheme results are ready. You can add missing details for any scheme."
             else:
                 agent_message = result.get("message")
             agent_action = activity.selected_action
@@ -562,10 +449,12 @@ def confirm_profile_endpoint(
     if not state:
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found.")
 
+    if payload.scheme_id and payload.scheme_id not in {s.scheme_id for s in load_all_schemes()}:
+        raise HTTPException(status_code=404, detail="Scheme not found.")
     if (state.pending_confirmation or {}).get("confirmation_id") != payload.confirmation_id:
         raise HTTPException(status_code=409, detail="This proposal is no longer pending. Refresh and review the current proposal.")
     try:
-        return _confirm_profile_and_advance(db, state, payload.expected_version)
+        return _confirm_profile_and_advance(db, state, payload.expected_version, payload.scheme_id, payload.skipped)
     except ProfileConcurrencyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -605,32 +494,24 @@ class ManualEditProfileRequest(BaseModel):
 def get_supported_profile_fields_endpoint():
     """Lists supported citizen profile fields with friendly questions and types."""
     fields_meta = []
-    boolean_fields = {
-        "land_ownership", "cultivates_land", "active_cultivation_status",
-        "is_bpl", "widow_status", "facing_violence_or_abuse_flag",
-        "pregnancy_or_lactation_status", "co_borrower_legal_heir", "twins_or_triplets_in_second_birth",
-    }
-    number_fields = {
-        "age", "land_acres", "land_holding_acres", "annual_income_inr",
-        "annual_family_income_inr", "girl_child_age", "existing_ssy_accounts_count",
-    }
-
     for f_name, f_info in CitizenProfile.model_fields.items():
         question = STANDARD_QUESTIONS.get(f_name, f"What is your {f_name.replace('_', ' ')}?")
         kind = "string"
         options = None
-        if f_name in boolean_fields or "bool" in str(f_info.annotation).lower():
+        if f_name in BOOLEAN_FIELDS:
             kind = "boolean"
             options = [
                 {"label": "Yes (True)", "value": "true"},
                 {"label": "No (False)", "value": "false"},
             ]
-        elif f_name in number_fields or "int" in str(f_info.annotation).lower() or "float" in str(f_info.annotation).lower():
+        elif "int" in str(f_info.annotation).lower() or "float" in str(f_info.annotation).lower():
             kind = "number"
 
         fields_meta.append({
             "name": f_name,
-            "label": f_name.replace("_", " ").title(),
+            "label": field_label(f_name),
+            "translations": LOCALIZED_QUESTIONS.get(f_name, {}),
+            "choices": CHOICES.get(f_name, {}),
             "question": question,
             "kind": kind,
             "options": options,
@@ -666,6 +547,8 @@ def edit_profile_field_endpoint(
         raise HTTPException(status_code=400, detail=str(e))
 
     version = profile_version(db, case_id)
+    if res.get("status") == "UNCHANGED" or not res.get("confirmation_id"):
+        return {**res, "profile_version": version}
     stage_profile_proposal(db, state)
     if payload.auto_confirm and res.get("confirmation_required"):
         db.flush()
@@ -723,7 +606,7 @@ def evaluate_case_schemes_endpoint(case_id: str, db: Session = Depends(get_db)):
     if state.pending_confirmation:
         raise HTTPException(
             status_code=400,
-            detail="Cannot evaluate schemes while profile changes are pending human confirmation.",
+            detail="Please save or discard your answers before checking schemes.",
         )
 
     try:
@@ -769,7 +652,9 @@ def get_case_schemes_endpoint(case_id: str, db: Session = Depends(get_db)):
                 outcome=ev.outcome,
                 eligible=is_selectable,
                 selectable=is_selectable,
-                missing_information=ev.reasons.get("missing_critical", []) if isinstance(ev.reasons, dict) else [],
+                missing_information=prepare_questions(state, ev.scheme_id) if s_def else [],
+                failed_conditions=ev.reasons.get("failed_criteria", []) if isinstance(ev.reasons, dict) else [],
+                unknown_conditions=ev.reasons.get("unresolved_criteria", []) if isinstance(ev.reasons, dict) else [],
                 reasons=[ev.reasons.get("summary", "")] if isinstance(ev.reasons, dict) and ev.reasons.get("summary") else [],
                 summary_reason=ev.reasons.get("summary", "") if isinstance(ev.reasons, dict) else "",
                 profile_fingerprint=ev.profile_fingerprint,
@@ -801,8 +686,8 @@ def get_schemes_catalog_endpoint():
                 "title_te": getattr(s, "title_te", None) or s.title_en,
                 "department": getattr(s, "department", getattr(s, "ministry", "Government Welfare")),
                 "ministry": getattr(s, "ministry", "Government of India"),
-                "target_beneficiary": getattr(s, "target_beneficiary", ""),
-                "benefit_summary": getattr(s, "benefit_summary", ""),
+                "target_beneficiary": ", ".join(s.target_audience or []).replace("_", " "),
+                "benefit_summary": (s.benefit or {}).get("summary_en", ""),
                 "required_fields": [c.field for c in s.eligibility.conditions],
                 "required_documents": [
                     {
@@ -1410,6 +1295,8 @@ async def process_voice_turn_endpoint(
     audio: UploadFile = File(..., description="Speech audio file (WAV, MP3, WebM, OGG, M4A, FLAC)"),
     language: Optional[str] = Form("en", description="Preferred language code: en, hi, or te"),
     turn_id: Optional[str] = Form(None, description="Optional idempotency turn identifier"),
+    answer_field: Optional[str] = Form(None),
+    review_id: Optional[str] = Form(None),
     db: Session = Depends(get_db),
 ):
     """
@@ -1436,7 +1323,7 @@ async def process_voice_turn_endpoint(
             filename=audio.filename or "recording.wav",
             content_type=audio.content_type,
             language=language,
-            turn_id=turn_id,
+            turn_id=turn_id, answer_field=answer_field, review_id=review_id,
         )
         return response
     except ValueError as e:

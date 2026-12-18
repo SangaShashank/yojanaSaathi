@@ -14,8 +14,6 @@ FIELD_ALIASES: Dict[str, list[str]] = {
     "land_holding_acres": ["land_acres", "land_holding_acres"],
     "annual_income_inr": ["annual_family_income_inr", "annual_income_inr"],
     "annual_family_income_inr": ["annual_income_inr", "annual_family_income_inr"],
-    "occupation": ["occupation_type", "occupation"],
-    "occupation_type": ["occupation", "occupation_type"],
 }
 
 
@@ -36,6 +34,7 @@ class CitizenProfile(BaseModel):
     residence_type: Optional[str] = None  # e.g., 'rural', 'urban'
     community: Optional[str] = None       # e.g., 'sc_st', 'bc_ebc', 'minority', 'general'
     is_bpl: Optional[bool] = None
+    mgnrega_or_eshram_or_pmjay_cardholder: Optional[bool] = None
 
     # Occupation / Farmer specific fields
     occupation: Optional[str] = None
@@ -61,6 +60,7 @@ class CitizenProfile(BaseModel):
     marriage_status: Optional[str] = None
     groom_age: Optional[int] = None
     pregnancy_or_lactation_status: Optional[bool] = None
+    lmp_date: Optional[str] = None
     registration_days_after_lmp: Optional[int] = None
     delivery_location_type: Optional[str] = None
     category: Optional[str] = None
@@ -94,12 +94,7 @@ class CitizenProfile(BaseModel):
                 if val is not None and val != UNKNOWN_SENTINEL and val != "unknown":
                     return val, True
 
-        # 2. Derived rules (e.g. land_ownership from land_acres)
-        if field_name == "land_ownership":
-            acres, has_acres = self.get_field_value("land_acres")
-            if has_acres and acres is not None:
-                return (acres > 0), True
-
+        # Area alone does not establish ownership (for example, leased land).
         return None, False
 
     def is_field_known(self, field_name: str) -> bool:

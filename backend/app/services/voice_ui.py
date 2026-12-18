@@ -230,9 +230,9 @@ VOICE_UI_HTML = """<!DOCTYPE html>
                 };
 
                 mediaRecorder.onstop = async () => {
-                    const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
-                    await uploadAudio(audioBlob);
+                    const audioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
                     stream.getTracks().forEach(track => track.stop());
+                    await uploadAudio(audioBlob);
                 };
 
                 mediaRecorder.start();
@@ -270,7 +270,8 @@ VOICE_UI_HTML = """<!DOCTYPE html>
             const turnId = 'turn-' + Math.random().toString(36).substring(2, 10);
 
             const formData = new FormData();
-            formData.append('audio', audioBlob, 'recording.wav');
+            const ext = {'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/wav': 'wav'}[audioBlob.type.split(';')[0]] || 'webm';
+            formData.append('audio', audioBlob, 'recording.' + ext);
             formData.append('language', lang);
             formData.append('turn_id', turnId);
 
@@ -353,7 +354,8 @@ VOICE_UI_HTML = """<!DOCTYPE html>
                 const res = await fetch(`/api/cases/${encodeURIComponent(caseId)}/messages`, {
                     method: 'POST',
                     headers: caseHeaders(true),
-                    body: JSON.stringify({ message: text.trim() })
+                    body: JSON.stringify({ message: text.trim(),
+                            review_id: reviewedProposal?.caseId === caseId ? reviewedProposal.confirmation_id : null })
                 });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.detail || 'Message failed');
@@ -365,7 +367,8 @@ VOICE_UI_HTML = """<!DOCTYPE html>
                 displayProposal(caseId, data);
                 if (reviewedProposal) {
                     responseContent.innerText += '\\n' + data.changes.map(change =>
-                        change.field + ': ' + (change.previous ?? 'Unknown') + ' → ' + change.proposed
+                        change.field.replaceAll('_', ' ') + ' · ' + (typeof change.proposed === 'boolean'
+                              ? (change.proposed ? 'Yes' : 'No') : String(change.proposed).replaceAll('_', ' '))
                     ).join('\\n');
                 }
                 speakResponse(data.message, langSelect.value);

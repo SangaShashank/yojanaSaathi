@@ -199,6 +199,7 @@
             <h2 class="workspace-title" data-i18n="chat_title">Chat with Saathi</h2>
             <p class="workspace-subtitle" data-i18n="chat_subtitle">Answer questions to build your profile and check eligibility.</p>
           </div>
+          <button class="btn btn-secondary btn-sm" id="chat-results">Check schemes</button>
         </div>
         <div class="chat-workspace">
           <!-- Chat Messages Container -->
@@ -244,15 +245,15 @@
             <div class="transcript-preview-bar" id="transcript-bar" style="display: none;">
               <span class="transcript-label" data-i18n="transcript_label">Heard:</span>
               <input type="text" class="transcript-input" id="transcript-edit-input" aria-label="Editable transcript">
-              <button class="btn btn-primary btn-sm" id="btn-send-transcript">Send</button>
-              <button class="btn btn-ghost btn-sm" id="btn-discard-transcript">Cancel</button>
+              <button class="btn btn-primary btn-sm" id="btn-send-transcript">Update answer</button>
+              <button class="btn btn-ghost btn-sm" id="btn-discard-transcript">Close</button>
             </div>
 
             <!-- Typed Text Input Fallback -->
             <form class="text-input-form" id="chat-form">
               <label for="chat-text-input" class="sr-only">Type message</label>
               <textarea 
-                id="chat-text-input" 
+                id="chat-text-input" maxlength="1800"
                 class="chat-textarea" 
                 rows="2" 
                 placeholder="Type your message"
@@ -692,13 +693,13 @@
           <button class="modal-close" data-close-modal="modal-new-case" aria-label="Close modal">Close</button>
         </div>
         <div class="modal-body">
-          <label for="new-case-goal" class="form-label">Case Goal / Description</label>
-          <input type="text" id="new-case-goal" class="form-input" value="Identify applicable welfare schemes and orchestrate readiness">
-          <p class="form-hint">A unique case ID will be generated and persisted in PostgreSQL.</p>
+          <label for="new-case-goal" class="form-label">What do you need help with? (optional)</label>
+          <input type="text" id="new-case-goal" class="form-input" maxlength="255" placeholder="For example, PM-KISAN">
+          <p class="form-hint">You can leave this blank and explore schemes together.</p>
         </div>
         <div class="modal-footer">
           <button class="btn btn-ghost" data-close-modal="modal-new-case">Cancel</button>
-          <button class="btn btn-primary" id="btn-submit-new-case">Create Case</button>
+          <button class="btn btn-primary" id="btn-submit-new-case">Start chat</button>
         </div>
       </div>
     </div>
@@ -746,7 +747,7 @@
     <div class="modal-overlay" id="modal-manual-edit-profile" role="dialog" aria-modal="true" aria-labelledby="modal-manual-edit-title" style="display: none;">
       <div class="modal-card">
         <div class="modal-header">
-          <h3 class="modal-title" id="modal-manual-edit-title">Manual Field Edit</h3>
+          <h3 class="modal-title" id="modal-manual-edit-title">Edit a detail</h3>
           <button class="modal-close" data-close-modal="modal-manual-edit-profile" aria-label="Close modal">Close</button>
         </div>
         <div class="modal-body">
@@ -761,13 +762,13 @@
           </div>
 
           <div class="checkbox-row" style="margin-top: 1rem;">
-            <input type="checkbox" id="edit-auto-confirm" checked>
-            <label for="edit-auto-confirm">Confirm immediately (bypasses staging &amp; invalidates stale eligibility)</label>
+            <input type="checkbox" id="edit-auto-confirm">
+            <label for="edit-auto-confirm">I checked this answer. Save it now.</label>
           </div>
         </div>
         <div class="modal-footer">
           <button class="btn btn-ghost" data-close-modal="modal-manual-edit-profile">Cancel</button>
-          <button class="btn btn-primary" id="btn-submit-manual-edit">Save Field</button>
+          <button class="btn btn-primary" id="btn-submit-manual-edit">Continue</button>
         </div>
       </div>
     </div>

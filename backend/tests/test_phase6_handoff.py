@@ -1,7 +1,6 @@
 """Phase 6 pre-submission package tests: preparation only, never official submission."""
 
 import uuid
-from pathlib import Path
 
 import pytest
 from pypdf import PdfReader
@@ -17,7 +16,7 @@ from backend.app.db.repositories.handoff_package_repository import HandoffPackag
 from backend.app.db.repositories.profile_repository import ProfileRepository
 from backend.app.db.services.state_persistence import load_case
 from backend.app.db.session import SessionLocal
-from backend.app.services.handoff_service import DISCLAIMER, HandoffService, PreSubmissionBlockedError
+from backend.app.services.handoff_service import OUTPUT_ROOT, DISCLAIMER, HandoffService, PreSubmissionBlockedError
 
 
 def ready_state(case_id="CASE-P6", app_id="APP-P6", scheme_id="soil_health_card_001"):
@@ -29,7 +28,7 @@ def ready_state(case_id="CASE-P6", app_id="APP-P6", scheme_id="soil_health_card_
 
 
 def pdf_text(package_id, filename):
-    path = Path("backend/storage/handoff_packages") / package_id / filename
+    path = OUTPUT_ROOT / package_id / filename
     return "\n".join(page.extract_text() or "" for page in PdfReader(str(path)).pages)
 
 
@@ -65,7 +64,7 @@ def test_06_to_13_reference_and_dossier_are_safe_and_printable():
     assert "Government has approved" not in dossier and "SUCCESSFULLY_APPLIED" not in dossier
     assert "Official Government Application / Reference Number: ________________________" in dossier
     assert "Asha Farmer" in reference and "pending Gemini" not in dossier
-    assert len(PdfReader(str(Path("backend/storage/handoff_packages") / package.package_id / "dossier.pdf")).pages) > 0
+    assert len(PdfReader(str(OUTPUT_ROOT / package.package_id / "dossier.pdf")).pages) > 0
 
 
 def test_14_application_packages_are_isolated():

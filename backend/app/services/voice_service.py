@@ -14,9 +14,8 @@ import uuid
 from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
-from backend.app.agent.actions import ActionType
 from backend.app.agent.controller import AgentController
-from backend.app.agent.policies import STANDARD_QUESTIONS
+from backend.app.profile.intake import STANDARD_QUESTIONS, field_label, question_payload
 from backend.app.agent.provider import DeterministicActionProvider
 from backend.app.agent.state import AgentState, StageEnum
 from backend.app.db.repositories.case_repository import CaseRepository
@@ -31,6 +30,8 @@ from backend.app.integrations.groq import (
     SpeechToTextUnavailableError,
 )
 from backend.app.profile.coordinator import ProfileCoordinator
+from backend.app.services.document_requirements import get_scheme_document_requirements
+from backend.app.services.scheme_loader import get_scheme
 from backend.app.schemas.voice import (
     LANGUAGE_METADATA,
     SUPPORTED_LANGUAGES,
@@ -207,6 +208,35 @@ class VoiceService:
             if norm_type != "application/octet-stream" or ext not in {".wav", ".mp3", ".ogg", ".webm", ".m4a", ".flac"}:
                 raise ValueError(f"Unsupported audio format '{content_type}'. Supported formats: WAV, MP3, WebM, OGG, M4A, FLAC.")
 
+    @staticmethod
+    def _document_summary(db, state, lang):
+        from backend.app.services.document_coordinator import DocumentCoordinator
+        if state.active_application_id:
+            rows = DocumentCoordinator().get_application_checklist(state, state.active_application_id, db)
+            remaining = [r.name for r in rows if r.required and r.status not in ("VERIFIED", "NOT_REQUIRED")]
+            if not remaining:
+                return {"en": "No outstanding items on this checklist.", "hi": "इस सूची में कुछ भी बाकी नहीं है।",
+                        "te": "ఈ జాబితాలో పెండింగ్ అంశాలు లేవు."}[lang]
+            heading = {"en": "Still to check", "hi": "इनकी जाँच बाकी है", "te": "ఇంకా పరిశీలించాల్సినవి"}[lang]
+            return heading + " — " + ", ".join(remaining)
+
+        # Without an application, describe the catalog only. Acreage is never evidence.
+        verified = {d.get("document_type") for d in state.documents
+                    if d.get("status") == "VERIFIED" and not d.get("application_id")}
+        names = dict.fromkeys(r.name for sid in state.candidate_schemes
+                              for r in get_scheme_document_requirements(sid)
+                              if r.required and r.document_type not in verified)
+        heading = {"en": "Choose an application to check its documents.",
+                   "hi": "दस्तावेज़ देखने के लिए आवेदन चुनें।",
+                   "te": "పత్రాలు చూడటానికి దరఖాస్తును ఎంచుకోండి."}[lang]
+        if names:
+            heading += " " + {"en": "These schemes list", "hi": "योजनाओं की सूची", "te": "పథకాల జాబితా"}[lang]
+            heading += " — " + ", ".join(names)
+        if "land_record" in verified:
+            heading = {"en": "The land record is verified. ", "hi": "भूमि रिकॉर्ड सत्यापित है। ",
+                       "te": "భూమి రికార్డు ధృవీకరించబడింది. "}[lang] + heading
+        return heading
+
     def format_confirmation_prompt(self, changes: List[Dict[str, Any]], lang: str = "en") -> str:
         """Constructs a concise, speakable confirmation prompt."""
         if not changes:
@@ -216,24 +246,25 @@ class VoiceService:
         for ch in changes:
             f = ch.get("field", "")
             v = ch.get("proposed") if ch.get("proposed") is not None else ch.get("proposed_value")
-            if f == "land_holding_acres":
+            if f in ("land_acres", "land_holding_acres"):
                 facts_text.append(f"{v} acres of land")
-            elif f == "annual_income_inr":
-                facts_text.append(f"income of {v} rupees")
+            elif f in ("annual_income_inr", "annual_family_income_inr"):
+                facts_text.append(f"yearly family income of {v:g} rupees")
             elif f == "occupation":
-                facts_text.append(f"occupation as {v}")
+                facts_text.append("occupation as " + str(v).replace("_", " "))
             elif f == "state":
                 facts_text.append(f"state as {v}")
             else:
-                facts_text.append(f"{f} as {v}")
+                display = ("yes" if v else "no") if isinstance(v, bool) else str(v).replace("_", " ")
+                facts_text.append(f"{field_label(f)}, {display}")
 
         joined_facts = ", ".join(facts_text)
         if lang == "hi":
-            return f"मैंने समझा कि आपके पास {joined_facts} है। क्या यह सही है? पुष्टि के लिए हाँ या नहीं कहें।"
+            return f"मैंने समझा कि आपके पास {joined_facts} है। क्या यह सही है? नीचे दिए गए बटन से पुष्टि करें।"
         elif lang == "te":
-            return f"నేను మీ వివరాలు {joined_facts} గా అర్థం చేసుకున్నాను. ఇది సరైనదేనా? ధృవీకరించడానికి అవును లేదా కాదు అని చెప్పండి."
+            return f"నేను మీ వివరాలు {joined_facts} గా అర్థం చేసుకున్నాను. ఇది సరైనదేనా? కింద ఉన్న బటన్‌తో నిర్ధారించండి."
         else:
-            return f"I understood {joined_facts}. Is that correct? Please say yes to confirm or no to correct."
+            return f"I understood {joined_facts}. Is that correct? Use the buttons below to save or discard."
 
     def process_voice_turn(
         self,
@@ -244,6 +275,7 @@ class VoiceService:
         content_type: Optional[str] = "audio/wav",
         language: Optional[str] = "en",
         turn_id: Optional[str] = None,
+        answer_field: Optional[str] = None, review_id: Optional[str] = None,
     ) -> VoiceTurnResponse:
         """
         Executes an end-to-end voice turn:
@@ -329,14 +361,14 @@ class VoiceService:
                 provider="groq_whisper",
                 stage=state.stage,
                 missing_information=state.missing_information,
-                error_detail=str(e),
+                error_detail="Please try again or type your answer.",
             )
 
         transcript = (stt_result.transcript or "").strip()
         detected_lang = stt_result.detected_language or norm_lang
 
         # Reject empty or punctuation-only transcripts
-        if not transcript or len(transcript) < 2 or transcript in {".", "..", "...", "?"}:
+        if not any(c.isalnum() for c in transcript):
             empty_text = LOCALIZED_FALLBACKS["stt_empty"].get(
                 norm_lang, LOCALIZED_FALLBACKS["stt_empty"]["en"]
             )
@@ -374,8 +406,10 @@ class VoiceService:
             if state.applications:
                 app_statuses = []
                 for s_id, app_info in state.applications.items():
-                    s_name = "PM-KISAN" if "pm_kisan" in s_id else ("Rythu Bharosa" if "rythu" in s_id else s_id)
-                    app_statuses.append(f"{s_name} is {app_info.get('status', 'ACTIVE')}")
+                    scheme = get_scheme(s_id)
+                    s_name = getattr(scheme, f"title_{norm_lang}", None) or (scheme.title_en if scheme else "Application")
+                    status = app_info.get("status", "ACTIVE").replace("_", " ").lower()
+                    app_statuses.append(f"{s_name} · {status}")
                 status_summary = ". ".join(app_statuses)
                 if norm_lang == "te":
                     spoken_resp = f"మీ దరఖాస్తుల ప్రస్తుత స్థితి: {status_summary}."
@@ -384,7 +418,8 @@ class VoiceService:
                 else:
                     spoken_resp = f"Current application status: {status_summary}."
             else:
-                spoken_resp = "You have no active applications selected yet." if norm_lang == "en" else "మీకు ఇంకా ఏ దరఖాస్తులు లేవు."
+                spoken_resp = {"en": "You have no active applications yet.", "hi": "अभी कोई आवेदन नहीं है।",
+                               "te": "మీకు ఇంకా ఏ దరఖాస్తులు లేవు."}[norm_lang]
 
             response = VoiceTurnResponse(
                 turn_id=gen_turn_id,
@@ -411,17 +446,7 @@ class VoiceService:
 
         # B. Voice Document Readiness Query
         if any(kw in lower_trans for kw in ["which document is missing", "document missing", "documents required", "ఏ పత్రాలు", "कौन से दस्तावेज़"]):
-            # Summarize document requirements
-            verified_docs = [d.get("document_type") for d in state.documents if d.get("status") == "VERIFIED"]
-            required_docs = ["bank_passbook"]  # Standard requirement demonstration
-            if "land_record" in [d.get("document_type") for d in state.documents] or state.profile.get("land_holding_acres"):
-                spoken_doc = "The land record is verified. The bank passbook is still required."
-            else:
-                spoken_doc = "Land record and bank passbook are required for your application."
-            if norm_lang == "te":
-                spoken_doc = "భూమి రికార్డు ధృవీకరించబడింది. బ్యాంకు పాస్‌బుక్ ఇంకా సమర్పించాల్సి ఉంది."
-            elif norm_lang == "hi":
-                spoken_doc = "भूमि रिकॉर्ड सत्यापित है। बैंक पासबुक अभी भी आवश्यक है।"
+            spoken_doc = self._document_summary(db, state, norm_lang)
 
             response = VoiceTurnResponse(
                 turn_id=gen_turn_id,
@@ -480,8 +505,10 @@ class VoiceService:
 
         # 7. Standard Flow: Route Transcript to existing ProfileCoordinator
         CaseRepository.lock_case(db, case_id)
+        if not answer_field and not state.pending_confirmation and state.stage != "WAITING_FOR_USER_INPUT":
+            answer_field = question_payload(state).get("field")
         coord_result = self.profile_coordinator.process_user_message(
-            state, transcript, allow_inline_decisions=False,
+            state, transcript, allow_inline_decisions=False, answer_field=answer_field, review_id=review_id,
         )
 
         raw_changes = coord_result.get("changes", [])
@@ -509,28 +536,16 @@ class VoiceService:
                 spoken_text = "I cannot alter eligibility rules or override system facts from that statement. Please provide your profile details."
                 agent_action_val = "WAITING_FOR_USER_INPUT"
             elif coord_result.get("ambiguous_fields"):
-                amb = ", ".join(coord_result["ambiguous_fields"])
-                spoken_text = f"Could not determine exact value for {amb}. Please clarify."
+                spoken_text = coord_result["message"]
                 agent_action_val = "REQUEST_CLARIFICATION"
             else:
-                # Step the controller to check next action
-                try:
-                    activity, _ = self.agent_controller.step(state)
-                    agent_action_val = activity.selected_action
-                    if activity.selected_action == ActionType.ASK_QUESTION.value and activity.selected_field:
-                        prompt_dict = LOCALIZED_QUESTIONS.get(activity.selected_field, {})
-                        fallback_q = STANDARD_QUESTIONS.get(
-                            activity.selected_field,
-                            f"Could you please share your {activity.selected_field.replace('_', ' ')}?"
-                        )
-                        spoken_text = prompt_dict.get(norm_lang, prompt_dict.get("en", fallback_q))
-                    elif activity.selected_action == ActionType.RUN_ELIGIBILITY.value:
-                        spoken_text = "All profile requirements are gathered. Evaluating scheme eligibility now."
-                    else:
-                        spoken_text = "Thank you. Please tell me more about your farming or household profile."
-                except Exception:
-                    spoken_text = "Thank you. Please tell me more about your farming or household profile."
-                    agent_action_val = "WAITING_FOR_USER_INPUT"
+                prompt = question_payload(state)
+                if answer_field in STANDARD_QUESTIONS:
+                    prompt = {"has_question": True, "field": answer_field, "question": STANDARD_QUESTIONS[answer_field]}
+                agent_action_val = "ASK_QUESTION" if prompt["has_question"] else "WAITING_FOR_USER_INPUT"
+                spoken_text = LOCALIZED_QUESTIONS.get(prompt.get("field"), {}).get(
+                    norm_lang, prompt.get("question") or prompt["message"]
+                )
 
         # 8. Persist updated AgentState to PostgreSQL
         version = profile_version(db, case_id)

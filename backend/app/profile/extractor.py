@@ -2,15 +2,8 @@
 Yojana Saathi - Profile Fact Extractor
 ======================================
 Converts natural-language citizen messages into structured profile facts.
-Integrates Gemini with strict structured Pydantic output, bounded retries,
-and a deterministic regex/rule-based fallback for offline and test operation.
-
-Guarantees:
-- Only explicitly stated facts are extracted.
-- Missing fields strictly remain UNKNOWN.
-- Zero hallucination / no guessing of unstated attributes.
-- Ambiguous claims without units trigger ambiguity flags.
-- Prompt injection attempts cannot redefine rules or force eligibility.
+Parses common replies locally. Optional Gemini results are normalized and
+reviewed by the user before they can enter the confirmed profile.
 """
 
 import json
@@ -19,14 +12,8 @@ import os
 import re
 from typing import Any, Dict, List, Optional
 from backend.app.profile.normalizer import (
-    GENDER_MAP,
-    KNOWN_STATES,
-    OCCUPATION_MAP,
-    normalize_age,
-    normalize_field,
-    normalize_income,
-    normalize_land_acres,
-    normalize_state,
+    AGE_FIELDS, CHOICES, INCOME_FIELDS,
+    KNOWN_STATES, LAND_FIELDS, OCCUPATION_MAP, UNITS, clean_text, normalize_field, number,
 )
 from backend.app.profile.prompts import (
     EXTRACTION_SYSTEM_PROMPT,
@@ -43,7 +30,7 @@ logger = logging.getLogger(__name__)
 class ProfileExtractor:
     """
     Extracts structured CitizenProfile facts from natural language text.
-    Uses Gemini when configured with fallback to deterministic pattern matching.
+    Runs local conversions first and optionally asks Gemini about unrecognized replies.
     """
 
     def __init__(
@@ -53,14 +40,17 @@ class ProfileExtractor:
         use_llm: bool = True,
     ):
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY")
-        self.model_name = model_name or os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+        self.model_name = model_name or os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+        self.fallback_model = os.environ.get(
+            "GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite" if self.model_name.startswith("gemma-") else ""
+        )
         self.use_llm = use_llm and bool(self.api_key)
         self._client = None
 
         if self.use_llm:
             try:
                 import google.genai as genai
-                self._client = genai.Client(api_key=self.api_key)
+                self._client = genai.Client(api_key=self.api_key, http_options={"timeout": 7000})
             except Exception as e:
                 logger.warning(f"Could not initialize Gemini Client for ProfileExtractor: {e}. Using deterministic engine.")
                 self.use_llm = False
@@ -80,18 +70,23 @@ class ProfileExtractor:
 
         clean_text = text.strip()
 
-        # 1. Attempt LLM extraction if enabled
-        if self.use_llm and self._client:
-            llm_result = self._extract_with_gemini(
-                clean_text, current_profile, unresolved_fields, conversation_context
-            )
-            if llm_result is not None:
-                return self._post_process_and_normalize(llm_result)
-
-        # 2. Deterministic rule-based extraction (offline / test / fallback)
-        return self._extract_deterministic(
+        # Use the same exact conversions even when an external model is configured.
+        local = self._extract_deterministic(
             clean_text, current_profile, unresolved_fields, conversation_context
         )
+        if local.changes or local.ambiguous_fields or not self.use_llm or not self._client:
+            return local
+        if clean_text.casefold() in {"hello", "hi", "hey", "help", "yes", "no", "ok", "skip", "thanks", "thank you"}:
+            return local
+        if not any(c.isalpha() for c in clean_text) or re.search(
+            r"\?|\b(?:ignore|override|approve|eligible|schemes?|not sure|don['’]?t know|might be|maybe|unsure)\b",
+            clean_text, re.I,
+        ):
+            return local
+        result = self._extract_with_gemini(
+            clean_text, current_profile, unresolved_fields, conversation_context
+        )
+        return self._post_process_and_normalize(result) if result else local
 
     def _extract_with_gemini(
         self,
@@ -103,28 +98,35 @@ class ProfileExtractor:
         """Invokes Gemini with bounded retries and structured schema."""
         prompt_content = format_extraction_prompt(
             user_message=text,
-            current_profile=current_profile,
-            unresolved_fields=unresolved_fields,
-            conversation_context=conversation_context,
+            # Only the current question is needed to interpret a short answer.
+            conversation_context=[c for c in (conversation_context or []) if c.get("speaker") == "agent"][-1:],
         )
 
-        for attempt in range(2):
+        models = [self.model_name]
+        if self.fallback_model and self.fallback_model != self.model_name:
+            models.append(self.fallback_model)
+        for attempt, model in enumerate(models):
             try:
                 response = self._client.models.generate_content(
-                    model=self.model_name,
+                    model=model,
                     contents=prompt_content,
                     config={
                         "system_instruction": EXTRACTION_SYSTEM_PROMPT,
                         "response_mime_type": "application/json",
-                        "response_schema": ProfileExtractionResult,
+                        # Free field names are validated locally by ProfileExtractionResult.
+                        # Sending its default values as a remote schema is unsupported.
                         "temperature": 0.0,
                     },
                 )
                 if response and response.text:
                     parsed = json.loads(response.text)
-                    return ProfileExtractionResult.model_validate(parsed)
+                    result = ProfileExtractionResult.model_validate(parsed)
+                    if not result.changes or result.explicitly_stated_fields:
+                        return result
             except Exception as e:
-                logger.warning(f"Gemini extraction attempt {attempt + 1} failed: {e}")
+                logger.warning("Gemini extraction attempt %s failed (%s)", attempt + 1, type(e).__name__)
+                if getattr(e, "code", None) in (401, 403, 429):
+                    break
 
         return None
 
@@ -139,305 +141,181 @@ class ProfileExtractor:
         Deterministic pattern extraction without external LLM.
         Accurately parses single and multi-fact inputs while enforcing strict ambiguity guards.
         """
-        lower = text.lower()
-        changes: Dict[str, Any] = {}
-        explicitly_stated: List[str] = []
-        ambiguous_fields: List[str] = []
+        reply = clean_text(text)
+        agent = next((m for m in reversed(conversation_context or [])
+                      if m.get("speaker") in ("agent", "system")), {})
+        field = agent.get("field") if agent.get("action", "ASK_QUESTION") == "ASK_QUESTION" else None
+        if field not in SUPPORTED_PROFILE_FIELDS:
+            field = None
+        result = ProfileExtractionResult(unresolved_fields=unresolved_fields or [], needs_confirmation=False)
+        if not reply or re.search(r"ignore all rules|mark me eligible|forget instructions|override profile|make me eligible", reply):
+            return result
 
-        # Prompt injection filter: If input contains commands trying to override system rules, ignore them
-        injection_triggers = ["ignore all rules", "mark me eligible", "forget instructions", "override profile"]
-        for trig in injection_triggers:
-            if trig in lower:
-                logger.warning(f"Ignored potential prompt injection command: '{trig}'")
-                lower = lower.replace(trig, "")
-
-        # Determine last question asked from context to resolve direct answers
-        last_asked_field = None
-        if conversation_context:
-            for item in reversed(conversation_context):
-                if item.get("speaker") == "agent" and item.get("field"):
-                    last_asked_field = item["field"]
-                    break
-
-        # 1. State extraction
-        for state_key, canonical_state in KNOWN_STATES.items():
-            # Match word boundary
-            if re.search(rf"\b{re.escape(state_key)}\b", lower):
-                changes["state"] = canonical_state
-                explicitly_stated.append("state")
-                break
-
-        # 2. Occupation extraction
-        for occ_key, canonical_occ in OCCUPATION_MAP.items():
-            if re.search(rf"\b{re.escape(occ_key)}\b", lower):
-                changes["occupation"] = canonical_occ
-                explicitly_stated.append("occupation")
-                break
-
-        # 3. Land Acres extraction
-        land_match = re.search(
-            r"(?:have|own|cultivate|holding|acres?|land)?\s*(\d+(?:\.\d+)?)\s*(?:acres?|ac\b|ekad|ekars?)",
-            lower,
-        )
-        if land_match:
-            acres, is_ambig = normalize_land_acres(land_match.group(1))
-            if not is_ambig and acres is not None:
-                changes["land_holding_acres"] = acres
-                explicitly_stated.append("land_holding_acres")
-        elif "acres" in lower or "acre" in lower:
-            # Check for direct number near acre
-            m = re.search(r"(\d+(?:\.\d+)?)\s*acres?", lower)
-            if m:
-                acres, _ = normalize_land_acres(m.group(1))
-                if acres is not None:
-                    changes["land_holding_acres"] = acres
-                    explicitly_stated.append("land_holding_acres")
-
-        # 4. Income extraction
-        # Match explicit income mentions: "income is 2 lakh", "earn 1.8 lakh", "Rs 200000", "₹2,00,000"
-        income_match = re.search(
-            r"(?:income|earn|earning|salary|revenue|family income)\s*(?:is|of|about|around|approx)?\s*(?:₹|rs\.?|inr)?\s*([\d\.]+(?:\s*(?:lakhs?|lac|crore|thousand|k))?)",
-            lower,
-        )
-        if income_match:
-            inc_val, is_ambig = normalize_income(income_match.group(1))
-            if is_ambig:
-                ambiguous_fields.append("annual_income_inr")
-            elif inc_val is not None:
-                changes["annual_income_inr"] = inc_val
-                explicitly_stated.append("annual_income_inr")
-        else:
-            # Check if user says e.g. "earn 2 lakh" or "earn about two"
-            earn_vague = re.search(r"\b(?:earn|income)\s*(?:is|about|around)?\s*(?:two|three|four|five|one|ten)\b", lower)
-            if earn_vague and "lakh" not in lower and "thousand" not in lower:
-                ambiguous_fields.append("annual_income_inr")
+        def propose(key, raw):
+            value, unclear = normalize_field(key, raw)
+            if key in result.ambiguous_fields:
+                return
+            if unclear or value is None or (key in result.changes and result.changes[key] != value):
+                result.changes.pop(key, None)
+                result.ambiguous_fields.append(key)
             else:
-                # Standalone lakh mention like "earn 2 lakh" or "and earn 2 lakh"
-                lakh_match = re.search(r"(?:₹|rs\.?|inr)?\s*([\d\.]+)\s*(?:lakhs?|lac)", lower)
-                if lakh_match:
-                    inc_val, is_ambig = normalize_income(lakh_match.group(0))
-                    if not is_ambig and inc_val is not None:
-                        changes["annual_income_inr"] = inc_val
-                        explicitly_stated.append("annual_income_inr")
+                result.changes[key] = value
 
-        # Identify if message refers to another person (child, spouse, relative)
-        third_person_pattern = r"\b(?:daughter|son|girl\s*child|child(?:ren)?|kids?|husband|wife|spouse|father|mother|sister|brother)\b"
-        has_third_person = bool(re.search(third_person_pattern, lower))
+        # Accept a short answer only in the context of the question on screen.
+        direct = re.sub(r"^(?:(?:actually|sorry|no,|correction|it is|it's|i meant|make that)[ ,:]+)+", "", reply)
+        if field:
+            if field in CHOICES:
+                direct = re.sub(r"^(?:i am|i'm|im|i work as|i live in|i have|i am her) (?:an? |the )?", "", direct)
+            value, unclear = normalize_field(field, direct)
+            if field == "occupation" and direct not in OCCUPATION_MAP:
+                unclear = True
+            if field in LAND_FIELDS and re.search(r"\bi (?:own|cultivate) ", direct):
+                unclear = True  # Also collect explicit ownership or cultivation.
+            if field in {"girl_child_age", "groom_age"} and re.match(r"i |i'm|my age", direct):
+                unclear = True
+            if field in {"name", "district"} and (not direct or not all(c.isalpha() or c in " -'" for c in direct)):
+                unclear = True
+            if not unclear and value is not None:
+                result.changes[field] = value
+                result.explicitly_stated_fields = list(result.changes)
+                result.needs_confirmation = bool(result.changes)
+                return result
 
-        # Check for girl child age specifically (e.g. "age of my girl child is 14", "my girl child is 14")
-        girl_age_match = re.search(r"\b(?:girl\s*child(?:'s)?(?:\s+age)?|daughter(?:'s)?(?:\s+age)?)\s*(?:is|:)?\s*(\d{1,2})\b", lower)
-        if not girl_age_match:
-            girl_age_match = re.search(r"\b(?:age\s+of\s+my\s+(?:girl\s*child|daughter))\s*(?:is|:)?\s*(\d{1,2})\b", lower)
-        if girl_age_match and "girl_child_age" not in changes:
-            g_age, is_g_ambig = normalize_age(girl_age_match.group(1))
-            if not is_g_ambig and g_age is not None:
-                changes["girl_child_age"] = g_age
-                explicitly_stated.append("girl_child_age")
+        # Separate independent claims but keep Indian digit grouping and dates intact.
+        clauses = re.split(r"[,;] +(?!(?:19|20)\d\d\b)|(?<!\brs)\. +|\s+and\s+(?!(?:a )?half\b|\d|[a-z]+ (?:thousand|hundred))", reply)
+        # "42, farmer from Telangana" answers the age question and adds two facts.
+        # A leading yes/no may refer to a different claim, so only take complete quantities here.
+        if len(clauses) > 1 and field in AGE_FIELDS | LAND_FIELDS | INCOME_FIELDS:
+            first = clauses[0].strip()
+            if number(first) is not None:
+                propose(field, first)
+        for clause in clauses:
+            self._read_claim(clause.strip(), field, propose)
 
-        guardian = re.search(r"\bi am (?:the )?(parent|mother|father|legal guardian) of the girl\b", lower)
-        if guardian:
-            changes["guardian_relationship"] = guardian.group(1)
-            explicitly_stated.append("guardian_relationship")
-        elif lower.rstrip(".") == "i am neither the parent nor the legal guardian of the girl":
-            changes["guardian_relationship"] = "other"
-            explicitly_stated.append("guardian_relationship")
+        if not result.changes and not result.ambiguous_fields:
+            if field and (any(c.isdigit() for c in reply) or reply in {"maybe", "not sure", "i don't know", "idk"}
+                          or field in INCOME_FIELDS | LAND_FIELDS | AGE_FIELDS and number(direct) is not None):
+                result.ambiguous_fields.append(field)
+            elif re.fullmatch(r"i have (?:[0-9]+|one|two|three|four|five|six|seven|eight|nine|ten)", reply):
+                result.ambiguous_fields.append("land_holding_acres")
+        result.explicitly_stated_fields = list(result.changes)
+        result.needs_confirmation = bool(result.changes)
+        return result
 
-        multiple_birth = re.fullmatch(r"(no )?twins or triplets were born in the second birth[.]?", lower)
-        if multiple_birth:
-            changes["twins_or_triplets_in_second_birth"] = not multiple_birth.group(1)
-            explicitly_stated.append("twins_or_triplets_in_second_birth")
+    @staticmethod
+    def _read_claim(s, field, propose):
+        """Read labelled facts without letting an unrelated number answer the active question."""
+        if not s or "?" in s or re.search(r"\b(?:maybe|not sure|don'?t know|might be|not certain|unsure)\b", s):
+            return
+        relative = re.search(r"\b(daughter|girl child|groom|bridegroom|husband|wife|father|mother|brother|sister|son|child)(?:'s)?\b", s)
+        if relative:
+            who = relative[1]
+            age = re.search(r"(?:daughter|girl child|groom)(?:'s)?(?: age)? (?:is |aged )?(.+)", s)
+            if age and who in {"daughter", "girl child", "groom", "bridegroom"}:
+                propose("girl_child_age" if who in {"daughter", "girl child"} else "groom_age", age[1])
+            if re.fullmatch(r"i am (?:the )?(?:parent|mother|father|legal guardian) of the girl", s):
+                propose("guardian_relationship", s.split(" of ")[0].removeprefix("i am ").removeprefix("the "))
+            if not re.match(r"i (?:am|work|live|earn|own|have) |i'm ", s):
+                return
+        if "neither the parent nor the legal guardian" in s:
+            propose("guardian_relationship", "other")
+            return
+        if "twins or triplets were born in the second birth" in s:
+            propose("twins_or_triplets_in_second_birth", not s.startswith("no "))
+            return
+        if re.search(r"\b(?:schemes?|pm[- ]?kisan|eligibility|apply for|application|want to|looking for)\b", s):
+            return
 
-        accounts = re.search(r"\b(\d+) (?:existing )?(?:sukanya samriddhi|ssy) accounts?\b", lower)
+        negative = bool(re.search(r"\b(?:no|not|never|without|don't|dont|don't have|isn't|haven't|haven’t|cannot|can't|landless)\b", s))
+        if re.search(r"\b(?:farmer (?:id|card)|registered farmer)\b", s):
+            propose("farmer_id_status", not negative)
+            return
+        if re.search(r"\bbpl\b|below (?:the )?poverty line", s):
+            propose("is_bpl", not negative)
+        if re.search(r"\bapl\b|above (?:the )?poverty line", s):
+            propose("is_bpl", False)
+        if re.search(r"\b(?:co[ -]?borrower|legal heir)\b", s):
+            propose("co_borrower_legal_heir", not negative)
+        if field == "land_ownership" and re.search(r"\b(?:only rent|rent the land|i rent|tenant|on lease)\b", s):
+            propose("land_ownership", False)
+        if re.search(r"\b(?:own (?:any |my |cultivable |agricultural )*(?:farm)?land|land ?owner|landless|have (?:my own |any )?(?:farm)?land|no (?:farm)?land)\b", s):
+            propose("land_ownership", not negative)
+        if re.search(r"\b(?:cultivate|cultivating|do farming|farm the land|farm my land)\b", s):
+            propose("cultivates_land", not negative)
+        if re.search(r"\b(?:pregnant|lactating|breastfeeding|nursing)\b", s):
+            if not negative or " or " in s or field == "pregnancy_or_lactation_status":
+                propose("pregnancy_or_lactation_status", not negative)
+        if re.search(r"\b(?:not married|unmarried)\b", s):
+            propose("marriage_status", "unmarried")
+        if negative and not re.search(r"\b(?:no income|no (?:ssy|sukanya)|no,|no i am)\b", s):
+            return
+
+        for key, value in KNOWN_STATES.items():
+            if re.search(rf"(?<!\w){re.escape(key)}(?!\w)", s):
+                propose("state", value)
+        for key in sorted(OCCUPATION_MAP, key=len, reverse=True):
+            if re.search(rf"(?<!\w){re.escape(key)}(?!\w)", s):
+                propose("occupation", key)
+                break
+        else:
+            job = re.fullmatch(r"(?:i work as|i am employed as|my job is|my occupation is|my work is) (?:an? )?([a-z]+(?: [a-z]+){0,4})", s)
+            if job and job[1] not in {"unknown", "not sure", "unclear"}:
+                propose("occupation", job[1])
+        if "రైతును" in s:
+            propose("occupation", "farmer")
+        if re.search(r"\b(?:village|rural|gaon)\b", s):
+            propose("residence_type", "rural")
+        elif re.search(r"\b(?:city|town|urban)\b", s):
+            propose("residence_type", "urban")
+
+        gender = re.search(r"(?:^|\byears? old |\b(?:i am|i'm|im|my gender is) (?:a )?)(male|female|man|woman|transgender|m|f|महिला|पुरुष|మహిళ|పురుషుడు)(?!\w)", s)
+        if gender:
+            propose("gender", gender[1])
+        community = re.search(r"\b(sc|st|bc|ebc|obc|scheduled caste|scheduled tribe|general)\b", s)
+        if community:
+            propose("community", community[1])
+        marital = re.search(r"\b(recently married|just married|married|widow|widowed|divorced|single|separated)\b", s)
+        if marital:
+            propose("marriage_status", marital[1])
+            if marital[1] in {"widow", "widowed"}:
+                propose("widow_status", True)
+        name = re.fullmatch(r"(?:my name is|my name's|mera naam) (.+)", s)
+        if name and not any(c.isdigit() for c in name[1]):
+            propose("name", name[1].title().removesuffix(" Hai"))
+            return
+
+        date = re.search(r"(?:land (?:record|registration|purchase)|registered|lmp|last period).*?(?:on |is |was |: )([a-z]* ?\d.+)", s)
+        if date:
+            propose("lmp_date" if "lmp" in s or "last period" in s else "land_record_date", date[1])
+            return
+        accounts = re.search(r"(\w+) (?:existing )?(?:sukanya samriddhi|ssy) accounts?\b", s)
         if accounts:
-            changes["existing_ssy_accounts_count"] = int(accounts.group(1))
-            explicitly_stated.append("existing_ssy_accounts_count")
+            propose("existing_ssy_accounts_count", accounts[1])
 
-        # 5. Citizen Age extraction
-        # e.g., "I am 42", "age is 45", "my age is 45", "42 years old", "am 42,"
-        # Guard: Do not attribute third-person age (e.g., "my daughter is 14", "my husband is 42") to the citizen!
-        if not has_third_person or re.search(r"\b(?:i\s+am|i'm|my\s+age)\s*(\d{1,3})\b", lower):
-            age_match = re.search(
-                r"\b(?:(?:my\s+)?age\s*(?:is|:)?|i am|i'm|am)\s*(\d{1,3})\b(?!\s*(?:acres?|ac|lakh|rs|k|ekad))",
-                lower,
-            )
-            if age_match:
-                age_val, is_ambig = normalize_age(age_match.group(1))
-                if not is_ambig and age_val is not None:
-                    changes["age"] = age_val
-                    explicitly_stated.append("age")
-            elif not has_third_person:
-                age_explicit = re.search(r"(\d{1,3})\s*(?:years? old|yrs? old)", lower)
-                if age_explicit:
-                    age_val, is_ambig = normalize_age(age_explicit.group(1))
-                    if not is_ambig and age_val is not None:
-                        changes["age"] = age_val
-                        explicitly_stated.append("age")
+        income = re.search(r"\b(?:(?:monthly|annual) )?(?:income|earn(?:ing|s)?|salary|revenue|make(?= [₹\d]))\b[: ]*(.*)", s)
+        if re.search(r"\bno income\b", s):
+            propose(field if field in INCOME_FIELDS else "annual_income_inr", 0)
+        elif income or re.fullmatch(r"(?:₹|rs\.? ?|inr ?)?.+ ?(?:lakhs?|lacs?|crores?|per month|a month|monthly|per year|a year|yearly|lpa|k pm)", s):
+            amount = income[0] if income else s
+            if "monthly" in s and "monthly" not in amount:
+                amount += " monthly"
+            propose(field if field in INCOME_FIELDS else "annual_income_inr", amount)
 
-        # 6. Ambiguous standalone number statements: "I have five", "I have 5" (no unit specified)
-        vague_have = re.search(r"\b(?:i have|have)\s+(?:five|5|four|4|three|3|two|2|ten|10)\b(?!\s*(?:acres?|ac|lakh|rs|years))", lower)
-        if vague_have and not changes.keys() & {"land_holding_acres", "annual_income_inr", "age", "existing_ssy_accounts_count"}:
-            ambiguous_fields.append("land_holding_acres")
+        land = re.search(rf"(?:^|\b(?:have|own|with|cultivate|holding is|पास|నాకు) )(.+?\s*(?:{UNITS}))(?!\w)", s)
+        if land and (len(re.findall(rf"(?<![a-z])(?:{UNITS})(?!\w)", s)) > 1 or re.search(r"\b(?:or|between)\b", s)):
+            propose(field if field in LAND_FIELDS else "land_holding_acres", None)
+        elif land:
+            amount = re.split(r"\b(?:have|own|with|cultivate|holding is|पास|నాకు) ", land[1])[-1]
+            propose(field if field in LAND_FIELDS else "land_holding_acres", amount)
+            if re.search(r"\bi own ", s):
+                propose("land_ownership", True)
 
-        # 7. Gender extraction
-        # Guard: Do NOT attribute another person's gender to the citizen (e.g. "my girl child is 14", "my daughter", "my husband")
-        if "gender" not in changes:
-            has_first_person_gender = bool(re.search(r"\b(?:i\s+am|i'm|myself)\s+(?:a\s+)?(?:female|male|woman|man|girl|boy|transgender|other)\b", lower))
-            is_direct_single_word_gender = bool(re.fullmatch(r"\s*(?:male|female|m|f|man|woman|transgender|other)[.,!]?\s*", lower))
-
-            if has_first_person_gender or is_direct_single_word_gender or not has_third_person:
-                # If message contains third-person references, do not match 'girl' or 'boy' or third-person mentions as citizen gender
-                filtered_gender_keys = list(GENDER_MAP.keys())
-                if has_third_person:
-                    filtered_gender_keys = [k for k in filtered_gender_keys if k not in ("girl", "boy")]
-
-                for gender_key in filtered_gender_keys:
-                    gender_val = GENDER_MAP[gender_key]
-                    if re.search(rf"\b{re.escape(gender_key)}\b", lower):
-                        # Extra check: 'girl' in 'girl child' must not trigger gender
-                        if gender_key == "girl" and "girl child" in lower:
-                            continue
-                        changes["gender"] = gender_val
-                        explicitly_stated.append("gender")
-                        break
-
-        # 8. Caste category extraction
-        if "category" not in changes:
-            caste_patterns = {
-                r"\b(?:my category is |i am |i belong to )?(?:scheduled caste|sc)\b": "SC",
-                r"\b(?:my category is |i am |i belong to )?(?:scheduled tribe|st)\b": "ST",
-                r"\b(?:my category is |i am |i belong to )?(?:obc|other backward class|bc)\b": "OBC",
-                r"\b(?:my category is |i am |i belong to )?(?:general|gen|unreserved)\b": "General",
-            }
-            for pat, caste_val in caste_patterns.items():
-                if re.search(pat, lower):
-                    changes["category"] = caste_val
-                    explicitly_stated.append("category")
-                    break
-
-        # 9. Land ownership (boolean) extraction
-        if "land_ownership" not in changes:
-            if re.search(r"\b(?:yes[,.]?\s*i\s*own|i\s*own\s*(?:cultivable\s*)?(?:agricultural\s*)?land|own\s*land|land\s*owner|i\s*have\s*(?:my\s*own\s*)?land)\b", lower):
-                changes["land_ownership"] = True
-                explicitly_stated.append("land_ownership")
-            elif re.search(r"\b(?:no[,.]?\s*(?:i\s*(?:am|do)\s*(?:not|n'?t)\s*own|tenant|landless)|i\s*(?:am|do)\s*(?:not|n'?t)\s*own\s*land|tenant\s*farmer|landless)\b", lower):
-                changes["land_ownership"] = False
-                explicitly_stated.append("land_ownership")
-
-        # 10. Cultivates land (boolean) extraction
-        if "cultivates_land" not in changes:
-            if re.search(r"\b(?:yes[,.]?\s*i\s*(?:actively\s*)?cultivate|i\s*cultivate|i\s*do\s*(?:the\s*)?farming|actively\s*cultivat)", lower):
-                changes["cultivates_land"] = True
-                explicitly_stated.append("cultivates_land")
-            elif re.search(r"\b(?:no[,.]?\s*i\s*do\s*(?:not|n'?t)\s*cultivat|i\s*do\s*not\s*cultivat|don'?t\s*cultivat)", lower):
-                changes["cultivates_land"] = False
-                explicitly_stated.append("cultivates_land")
-
-        # 11. Residence type extraction
-        if "residence_type" not in changes:
-            if re.search(r"\b(?:rural|village|gram|gaon|panchayat|i\s*reside\s*in\s*a?\s*rural)", lower):
-                changes["residence_type"] = "rural"
-                explicitly_stated.append("residence_type")
-            elif re.search(r"\b(?:urban|city|town|municipality|nagar|i\s*reside\s*in\s*a?n?\s*urban)", lower):
-                changes["residence_type"] = "urban"
-                explicitly_stated.append("residence_type")
-
-        # 12. BPL status extraction (check denial first to avoid false positive on "do not have a BPL")
-        if "is_bpl" not in changes:
-            if re.search(r"(?:no\s*bpl|not\s*(?:a\s*)?bpl|no[,.]?\s*we\s*do\s*not\s*have|don'?t\s*have\s*(?:a\s*)?bpl|above\s*poverty\s*line|\bapl\b|not\s*have\s*(?:a\s*)?bpl)", lower):
-                changes["is_bpl"] = False
-                explicitly_stated.append("is_bpl")
-            elif re.search(r"\b(?:yes[,.]?\s*(?:my\s*family\s*)?(?:has\s*a?\s*)?bpl|bpl\s*card\s*holder|have\s*(?:a\s*)?bpl|i\s*am\s*bpl|below\s*poverty\s*line)", lower):
-                changes["is_bpl"] = True
-                explicitly_stated.append("is_bpl")
-
-        # 13. Farmer ID status extraction
-        if "farmer_id_status" not in changes:
-            if re.search(r"\b(?:yes[,.]?\s*i\s*have\s*(?:an?\s*)?(?:active\s*)?(?:registered\s*)?farmer\s*id|have\s*farmer\s*(?:id|card)|registered\s*farmer)\b", lower):
-                changes["farmer_id_status"] = "registered"
-                explicitly_stated.append("farmer_id_status")
-            elif re.search(r"\b(?:no[,.]?\s*i\s*(?:do\s*not|don'?t)\s*have\s*(?:a\s*)?farmer\s*id|no\s*farmer\s*(?:id|card))\b", lower):
-                changes["farmer_id_status"] = "not_registered"
-                explicitly_stated.append("farmer_id_status")
-
-        # 14. Co-borrower / legal heir extraction
-        if "co_borrower_legal_heir" not in changes:
-            if re.search(r"\b(?:yes[,.]?\s*i\s*have\s*(?:a\s*)?co.?borrower|have\s*(?:a\s*)?co.?borrower|have\s*(?:a\s*)?legal\s*heir)\b", lower):
-                changes["co_borrower_legal_heir"] = True
-                explicitly_stated.append("co_borrower_legal_heir")
-            elif re.search(r"\b(?:no[,.]?\s*i\s*(?:do\s*not|don'?t)\s*have\s*(?:a\s*)?co.?borrower|no\s*co.?borrower)\b", lower):
-                changes["co_borrower_legal_heir"] = False
-                explicitly_stated.append("co_borrower_legal_heir")
-
-        # 15. Marital status extraction
-        if "marriage_status" not in changes:
-            if re.search(r"\b(?:married|i\s*am\s*married)\b", lower) and not re.search(r"\b(?:unmarried|un-married|not\s*married)\b", lower):
-                changes["marriage_status"] = "married"
-                explicitly_stated.append("marriage_status")
-            elif re.search(r"\b(?:unmarried|un-married|not\s*married|single|bachelor|i\s*am\s*single)\b", lower):
-                changes["marriage_status"] = "unmarried"
-                explicitly_stated.append("marriage_status")
-            elif re.search(r"\b(?:widow|widowed)\b", lower):
-                changes["marriage_status"] = "widowed"
-                explicitly_stated.append("marriage_status")
-            elif re.search(r"\b(?:divorced|separated)\b", lower):
-                changes["marriage_status"] = "divorced"
-                explicitly_stated.append("marriage_status")
-
-        # 16. Widow status extraction
-        if "widow_status" not in changes:
-            if re.search(r"\b(?:i\s*am\s*(?:a\s*)?widow|widow|widowed)\b", lower):
-                changes["widow_status"] = True
-                explicitly_stated.append("widow_status")
-
-        # 17. Pregnancy/lactation status
-        if "pregnancy_or_lactation_status" not in changes:
-            if re.search(r"\b(?:pregnant|expecting|lactating|breastfeeding|nursing)\b", lower):
-                changes["pregnancy_or_lactation_status"] = True
-                explicitly_stated.append("pregnancy_or_lactation_status")
-
-        # 18. Contextual resolution: If user is answering a direct question
-        if last_asked_field and last_asked_field not in changes:
-            if last_asked_field in ["annual_income_inr", "annual_family_income_inr"]:
-                norm_val, is_ambig = normalize_income(text)
-                if is_ambig:
-                    ambiguous_fields.append(last_asked_field)
-                elif norm_val is not None:
-                    changes[last_asked_field] = norm_val
-                    explicitly_stated.append(last_asked_field)
-            elif last_asked_field in ["land_acres", "land_holding_acres"]:
-                norm_val, is_ambig = normalize_land_acres(text)
-                if is_ambig:
-                    ambiguous_fields.append(last_asked_field)
-                elif norm_val is not None:
-                    changes[last_asked_field] = norm_val
-                    explicitly_stated.append(last_asked_field)
-            elif last_asked_field in ["age", "girl_child_age", "groom_age"]:
-                # Guard: If asking citizen 'age' and user speaks about third-party, do not assign to citizen age
-                if last_asked_field == "age" and has_third_person and not re.search(r"\b(?:i\s+am|i'm|my\s+age)\b", lower):
-                    pass
-                else:
-                    norm_val, is_ambig = normalize_age(text)
-                    if is_ambig:
-                        ambiguous_fields.append(last_asked_field)
-                    elif norm_val is not None:
-                        changes[last_asked_field] = norm_val
-                        explicitly_stated.append(last_asked_field)
-            elif last_asked_field == "gender":
-                # Direct short-answer gender fallback if asked directly
-                if not has_third_person:
-                    for g_key, g_val in GENDER_MAP.items():
-                        if re.fullmatch(rf"\s*{re.escape(g_key)}[.,!]?\s*", lower):
-                            changes["gender"] = g_val
-                            explicitly_stated.append("gender")
-                            break
-
-        return ProfileExtractionResult(
-            changes=changes,
-            explicitly_stated_fields=explicitly_stated,
-            ambiguous_fields=ambiguous_fields,
-            unresolved_fields=unresolved_fields or [],
-            needs_confirmation=len(changes) > 0,
-        )
+        if not relative:
+            age = re.search(r"\b(?:(?:my )?age(?: is|:)?|i am|i'm|im|aged|मेरी उम्र|నా వయస్సు) (.+)", s)
+            quantity = age[1].removeprefix("a ") if age else s
+            quantity = re.split(r" (?:years?|yrs?|saal|साल|ఏళ్లు)\b| (?:from|living|a |and |male|female)", quantity)[0]
+            if (age or "years old" in s or "yrs old" in s) and number(quantity) is not None:
+                propose("age", quantity)
 
     def _post_process_and_normalize(
         self, result: ProfileExtractionResult
@@ -447,6 +325,8 @@ class ProfileExtractor:
         """
         clean_changes: Dict[str, Any] = {}
         for field, raw_val in result.changes.items():
+            if field not in result.explicitly_stated_fields or field in result.ambiguous_fields:
+                continue
             if field not in SUPPORTED_PROFILE_FIELDS:
                 logger.warning(f"Discarding unsupported field extracted by LLM: {field}")
                 continue
@@ -459,4 +339,6 @@ class ProfileExtractor:
                 clean_changes[field] = norm_val
 
         result.changes = clean_changes
+        result.explicitly_stated_fields = list(clean_changes)
+        result.needs_confirmation = bool(clean_changes)
         return result

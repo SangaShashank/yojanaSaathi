@@ -114,6 +114,11 @@ def evaluate_any_of_condition(
                 user_comm, has_comm = profile.get_field_value("community")
                 user_flag, has_flag = profile.get_field_value(cat_val)
 
+                if cat_val == "bpl_ration_card" and not has_flag:
+                    user_flag, has_flag = profile.get_field_value("is_bpl")
+                if cat_val == "sc_st" and has_comm and user_comm in ("sc", "st"):
+                    passed_option_desc.append(cat_val)
+                    break
                 if has_flag and bool(user_flag):
                     passed_option_desc.append(cat_val)
                     break
@@ -122,7 +127,11 @@ def evaluate_any_of_condition(
                 ):
                     passed_option_desc.append(cat_val)
                     break
-                if not has_cat and not has_comm and not has_flag:
+                if cat_val == "sc_st":
+                    has_unknown |= not (has_comm or has_flag)
+                elif cat_val in {"bpl_ration_card", "mgnrega_or_eshram_or_pmjay_cardholder"}:
+                    has_unknown |= not has_flag
+                elif not has_cat and not has_comm and not has_flag:
                     has_unknown = True
 
             # Form 2: {'field': 'annual_family_income_inr', 'op': 'lte', 'value': 800000}
@@ -369,13 +378,25 @@ def evaluate_condition(
 
 
 def missing_condition_field(condition: ConditionDefinition, profile: CitizenProfile) -> Optional[str]:
-    if not profile.is_field_known(condition.field):
-        return condition.field
-    if condition.exception_value is not None:
-        result = evaluate_condition(condition, profile)
-        if result.status == CriterionStatus.UNKNOWN and result.field == condition.exception:
-            return result.field
-    return None
+    result = evaluate_condition(condition, profile)
+    if result.status != CriterionStatus.UNKNOWN or (condition.disputed and condition.value is None):
+        return None
+    if condition.applies_only_if:
+        prerequisite = condition.applies_only_if.split("==")[0].strip().removeprefix("user_")
+        if not profile.is_field_known(prerequisite):
+            return prerequisite
+    if condition.scope in {"rural_bc_ebc", "sc_st_or_urban_bc_ebc"}:
+        for key in ("community", "residence_type"):
+            if not profile.is_field_known(key):
+                return key
+    if condition.op == "any_of":
+        # Offer only alternatives actually listed in this scheme.
+        categories = {"sc_st": "community", "bpl_ration_card": "is_bpl"}
+        fields = [option["field"] for option in condition.value if "field" in option]
+        fields.extend(categories.get(o["category"], o["category"]) for o in condition.value
+                      if "category" in o and not profile.is_field_known(o["category"]))
+        return next((k for k in fields if not profile.is_field_known(k)), None)
+    return result.field if not profile.is_field_known(result.field) else None
 
 
 def evaluate_eligibility(
@@ -445,6 +466,11 @@ def evaluate_eligibility(
     # 4. Check critical fields
     missing_critical = []
     for crit_field in scheme.eligibility.critical_fields:
+        # These catalog labels describe compound/conditional rules, not additional facts.
+        if crit_field == "widow_status_if_applicable" and any(c.field == "widow_status" for c in scheme.eligibility.conditions):
+            continue
+        if crit_field == "income_category" and any(c.field == "income_qualifying_condition" for c in scheme.eligibility.conditions):
+            continue
         if not profile.is_field_known(crit_field):
             missing_critical.append(crit_field)
 

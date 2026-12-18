@@ -121,26 +121,29 @@ class AgentState(BaseModel):
         Recomputes missing critical fields based on candidate schemes and confirmed profile facts.
         """
         from backend.app.schemas.profile import CitizenProfile
-        from backend.app.services.eligibility_engine import missing_condition_field
+        from backend.app.services.eligibility_engine import evaluate_eligibility, missing_condition_field
         from backend.app.services.scheme_loader import load_all_schemes
 
         profile_obj = CitizenProfile.model_validate(self.profile)
         schemes = all_schemes or load_all_schemes()
-        if len(self.candidate_schemes) > 0:
-            schemes = [s for s in schemes if s.scheme_id in self.candidate_schemes]
+        targets = self.selected_schemes or self.candidate_schemes
+        if targets:
+            schemes = [s for s in schemes if s.scheme_id in targets]
 
         required_fields = set()
         unresolved_conds = []
         for scheme in schemes:
-            for cond in scheme.eligibility.conditions:
-                field = missing_condition_field(cond, profile_obj)
-                if field:
+            result = evaluate_eligibility(profile_obj, scheme)
+            if result.failed_criteria:
+                continue
+            gaps = {missing_condition_field(cond, profile_obj) for cond in scheme.eligibility.conditions}
+            gaps.update(result.missing_critical_fields)
+            if scheme.state_restriction and not profile_obj.is_field_known("state"):
+                gaps.add("state")
+            for field in gaps:
+                if field in CitizenProfile.model_fields:
                     required_fields.add(field)
-                    unresolved_conds.append({
-                        "scheme_id": scheme.scheme_id,
-                        "field": field,
-                        "op": cond.op,
-                    })
+                    unresolved_conds.append({"scheme_id": scheme.scheme_id, "field": field})
 
         self.missing_information = sorted(list(required_fields))
         self.unresolved_conditions = unresolved_conds

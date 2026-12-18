@@ -38,7 +38,7 @@ class StorageAdapter:
     """Manages file storage references and uploads securely."""
 
     def __init__(self, base_dir: Optional[str] = None):
-        self.base_dir = Path(base_dir or "backend/storage").resolve()
+        self.base_dir = Path(base_dir or os.getenv("YOJANA_STORAGE") or "backend/storage").resolve()
         self.base_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
